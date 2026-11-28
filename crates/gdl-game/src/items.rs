@@ -1012,6 +1012,7 @@ impl LevelItems {
             .filter(|i| near(i) < HOLD_ACROSS && (i.shape.centre[1] - at[1]).abs() < HOLD_UP)
             .min_by(|a, b| near(a).total_cmp(&near(b)))?;
         item.held = true;
+        info!("item {} {} held by the critter standing on it at {at:.2?}", item.placement, item.ty.name);
         Some(item.placement)
     }
 
@@ -1029,6 +1030,7 @@ impl LevelItems {
     /// to move there and show.
     pub fn drop_held(&mut self, placement: usize, at: [f32; 3], delay: i32) -> Option<Entity> {
         let i = self.find_mut(placement)?;
+        info!("item {} {} dropped by its critter at {at:.2?} (takeable in {delay} fields)", i.placement, i.ty.name);
         i.held = false;
         i.delay = delay;
         i.position = at;
@@ -1208,6 +1210,22 @@ impl LevelItems {
             ItemClass::Powerup => PlacementParams::Powerup { count: amount.unwrap_or(ty.amount as i32) as i16 },
             _ => PlacementParams::None,
         };
+        // Tracking pickups let out where a hero can't reach them (Mark's
+        // banana inside a grave): every item let out at run time, and the
+        // nearest generator or placed monster, which block the hero.
+        if ty.class == ItemClass::Powerup {
+            let near = self
+                .items
+                .iter()
+                .filter(|i| !i.gone && matches!(i.class(), ItemClass::Generator | ItemClass::EnemyInfo))
+                .map(|i| {
+                    let (dx, dz) = (i.position[0] - position[0], i.position[2] - position[2]);
+                    ((dx * dx + dz * dz).sqrt(), i.placement, i.ty.name.as_str())
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let near = near.map_or(String::from("none"), |(d, n, name)| format!("{name} {n} {d:.2} away"));
+            info!("item let out: {} as {placement} at {position:.2?}; nearest blocker {near}", ty.name);
+        }
         self.items.push(Item {
             placement,
             shape: Shape::of(&ty, position, rotation),

@@ -50,6 +50,8 @@ mod menu_arrow;
 mod message_box;
 mod model_mesh;
 mod options;
+mod mark_spot;
+mod pads;
 mod monsters;
 mod online;
 mod particles;
@@ -104,6 +106,7 @@ fn log_slow_frames(time: Res<Time<Real>>, mut frame: Local<u64>) {
 }
 
 fn main() {
+    pads::add_known_pads();
     let args = match Args::parse() {
         Ok(args) => args,
         Err(message) => {
@@ -215,7 +218,7 @@ fn main() {
         app.insert_resource(game)
             .insert_resource(party)
             .add_plugins((world::WorldPlugin, hud::HudPlugin, player::PlayerPlugin, combat::CombatPlugin, damage::DamagePlugin, play_camera::PlayCameraPlugin, first_person::FirstPersonPlugin, audio::GameAudioPlugin, population::PopulationPlugin, collision_debug::CollisionDebugPlugin))
-            .add_plugins(level_intro::LevelIntroPlugin)
+            .add_plugins((level_intro::LevelIntroPlugin, mark_spot::MarkSpotPlugin))
             .add_plugins((cheats::CheatsPlugin, tick_places::TickPlacesPlugin))
             .add_plugins((monsters::MonstersPlugin, projectiles::ProjectilesPlugin, critters::CrittersPlugin, effects::EffectsPlugin, deaths::DeathsPlugin, flash::FlashPlugin, fade::FadePlugin, quest::QuestPlugin, scene_light::SceneLightPlugin, saves::SavesPlugin))
             .add_plugins((

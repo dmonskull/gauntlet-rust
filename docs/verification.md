@@ -32,7 +32,8 @@ blank means not checked yet.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | CHERRY | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-11-27 (Mark, Rev 0) | early forest, Valkyrie |
 | BANANNA (open ground) | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-11-27 (Mark) | |
-| BANANNA (inside a spawner's radius) | ✓ | ✓ | ✗ | | | | Part C 2 |
+| BANANNA (inside a spawner's radius) | ✓ | ✓ | ✗ | | | | Part C 2: not a placement — a general carried it (levelG1 #239, held on his spot) and died by a monster portal; the port drops held items where the critter fell (stand-in), the game tosses them out (`FUN_8003a750` → `FUN_80091918`: an effect missile, up at 20, tilted 15°–75°). Port the toss. |
+| General holds and drops the item on its spot | ✓ | ✓ | ✓ | | ✓ | 2026-11-28 (port log) | levelG1 #239: held on waking, dropped where he died; the toss still a stand-in |
 | LEVITICON | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-11-27 (Mark) | |
 | PHOENIX_ICON | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-11-27 (Mark) | |
 | TURBOPUP | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-11-27 (Mark) | |

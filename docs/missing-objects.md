@@ -149,7 +149,7 @@ verification.md row is.
 | POWERUP | 0x02 | `KEYRING` | 39 | levelA1 | b | untested |  |
 | POWERUP | 0x03 | `APPLE` | 38 | levelA1 | b | untested |  |
 | POWERUP | 0x03 | `BADMEAT` | 4 | levelA2 | b | untested |  |
-| POWERUP | 0x03 | `BANANNA` | 34 | levelA1 | b | renders but behavior wrong | one bunch inside a grave spawner radius cannot be collected — Part C 2 |
+| POWERUP | 0x03 | `BANANNA` | 34 | levelA1 | b | renders but behavior wrong | Part C 2: any item a general drops lands where he fell (the game tosses it): stuck by a portal on levelG1 |
 | POWERUP | 0x03 | `CHERRY` | 36 | levelA1 | b | verified | Mark 2026-11-27, Rev 0, early forest |
 | POWERUP | 0x03 | `CHICKEN` | 32 | levelA4 | b | untested |  |
 | POWERUP | 0x03 | `FOODPLATE` | 8 | levelA6 | b | untested |  |
