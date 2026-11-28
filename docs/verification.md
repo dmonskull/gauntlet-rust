@@ -41,12 +41,14 @@ blank means not checked yet.
 | Breakable walls and boxes | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-11-27 (Mark) | |
 | FLAMEH (wall spout) | ✓ | flame spawns, not yet seen | — | damage ✓, flame cycles ✓ | | | Part C 1; levelB1 spout 31; compare with Dolphin |
 | FLAMEV (floor spout) | ✓ | ✓ | — | damage ✓, flame cycles ✓ | | 2026-11-28, Rev 0 (Mark, by eye vs Dolphin) | levelB2 spout 54 |
-| SCROLL | ✓ | ✓ | | popup ✗ | | | Part C 4 |
+| SCROLL (on the ground) | ✓ | ✓ | ✓ | popup ✓ | ✓ | 2026-11-28 (Mark, levelA1 #367: the plate shows, B closes it) | Part C 4 |
+| SCROLL (from a barrel) | ✓ | ✓ | ✓ | popup ✓ | ✓ | 2026-11-28 (Mark, levelB2 #5: the plate shows) | Part C 4: a broken barrel's scroll took page 0 → nothing showed; now the barrel's number |
 | Warrior thrown axe | ✓ | ✓ | ✓ | ✓ | ✓ | per projectiles.md | |
 | Archer arrow | ✓ | ✓ | ✓ | ✓ | ✓ | per projectiles.md | |
-| Valkyrie thrown spear | ✓ | ✗ | | | | | white quad, Part C 3 |
-| Character select: all four classes | | | | | | | Part C 5 |
-| Tower: Manage Character → Change | | | | | | | Part C 5 |
+| Valkyrie thrown spear | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-11-28 (port, levelA1: plain throws, power throws, with the phoenix) | Part C 3: the white square not reproduced; `SWD_THROW0` loads and draws. Watch for it in play (F8 marks the spot, a screenshot shows it) |
+| The phoenix's fireball | ✓ | ✓ | ✓ | | | 2026-11-28 (port) | fires a tick after each throw, from the mouth point above and behind (VAL −1, 6, −1), as the game's code does (projectiles.md); Mark saw it trail the spear — compare in Dolphin |
+| Character select: all classes | ✓ | ✓ | ✓ | | | 2026-11-28 (Mark: other characters show) | Part C 5: left/right step the class, up/down the colour; with the generic pad layout (before `0f301b7`) left/right read as up/down, so only Valkyrie's colours came up. The Tower's Manage Character → Change checked too (Mark, 2026-11-28) |
+| Tower: Manage Character → Change | ✓ | ✓ | ✓ | | | 2026-11-28 (Mark) | Part C 5 |
 
 The full object list, with status, is [missing-objects.md](missing-objects.md);
 a row moves here when it's being checked.

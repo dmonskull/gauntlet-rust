@@ -107,7 +107,7 @@ pub const CHEST_EXP_TICK: &str = "S_TICKY";
 /// legendary items, scrolls, gems, gargoyle pieces.
 const OBELISK: i32 = 12;
 const LEGENDARY: i32 = 13;
-const SCROLL: i32 = 14;
+pub(crate) const SCROLL: i32 = 14;
 const GEM: i32 = 15;
 const GARGOYLE_PIECE: i32 = 16;
 /// Obstacle subtype: a boss level's safe rock, drawn by its stage
@@ -1325,6 +1325,7 @@ impl LevelItems {
             SCROLL if powerup => Some(count),
             _ => None,
         };
+        debug!("container {placement} lets out {} (subtype {}), count {count}, amount {amount:?}", ty.name, ty.subtype);
         let delay = if powerup { CONTENTS_DELAY } else { 0 };
         let from = Released::Contents(placement);
         if powerup && hangs {
@@ -2631,6 +2632,7 @@ fn pick_up(
         }
         // A scroll shows its text: this level's, numbered from 1.
         SCROLL => {
+            debug!("scroll picked up as page {} of {}", *amount, out.scrolls);
             if let Ok(n) = usize::try_from(*amount - 1) {
                 let group = out.scrolls.clone();
                 out.message(&group, n, None);

@@ -1,4 +1,4 @@
-//! A testing aid: press P in play and the log gets where each hero stands
+//! A testing aid: press F8 in play and the log gets where each hero stands
 //! and every item within 8 units — what it is, its number, how far, and
 //! whether it's live, held or inside something — so a spot a player
 //! reports ("the banana I couldn't reach") can be found in the data.
@@ -26,7 +26,7 @@ fn mark_spot(
     items: Option<Res<LevelItems>>,
     level: Option<Res<CurrentLevelStats>>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyP) {
+    if !keys.just_pressed(KeyCode::F8) {
         return;
     }
     let name = level.as_ref().map_or("?", |l| l.name.as_str());

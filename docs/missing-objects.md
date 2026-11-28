@@ -216,7 +216,7 @@ verification.md row is.
 | POWERUP | 0x0d | `QUEST_SLAMP` | 2 | levelJ2 | b | untested |  |
 | POWERUP | 0x0d | `QUEST_SOUL` | 2 | levelE1 | b | untested |  |
 | POWERUP | 0x0d | `QUEST_SWORD` | 2 | levelD4 | b | untested |  |
-| POWERUP | 0x0e | `SCROLL` | 33 | levelA1 | b | renders but behavior wrong | no popup plate on pickup — Part C 4 |
+| POWERUP | 0x0e | `SCROLL` | 33 | levelA1 | b | verified | 2026-11-28: ground and barrel scrolls show their plate (Mark, levelA1, levelB2) |
 | POWERUP | 0x0f | `GEMBLACK` | 19 | levelA1 | b | untested |  |
 | POWERUP | 0x0f | `GEMBLUE` | 16 | levelA1 | b | untested |  |
 | POWERUP | 0x0f | `GEMGREEN` | 19 | levelA1 | b | untested |  |
@@ -236,7 +236,7 @@ verification.md row is.
 | --- | --- | --- | --- |
 | Warrior `AXE_THROW0` | c | verified | per projectiles.md (levelA1) |
 | Archer `BOW_THROW1…4` | c | verified | per projectiles.md (levelA1) |
-| Valkyrie `SWD_THROW0` | c | renders but behavior wrong | solid white quad — Part C 3 |
+| Valkyrie `SWD_THROW0` | c | untested | Part C 3: draws right in three runs (plain, power, phoenix); the playtest's white square not reproduced yet |
 | Wizard `STF_THROW1…3` | c | untested | |
 | Dwarf, Knight, Sorceress, Jester and the secret characters' throws | c | untested | WEAPONS table rows in projectiles.md |
 | Missile streaks | c | absent | STATUS.md |
