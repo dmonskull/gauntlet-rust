@@ -50,6 +50,13 @@ In order, top first. Each line names its doc, where the decoding is.
 
 ### 1. Now: regressions and blockers
 
+Fixed 2026-11-28 (the fork, Libra2393): fire spouts' flames — item atrees'
+particle systems were never spawned, and every particle system was sorted
+from the world's origin and under the level's blended layers
+([missing-objects.md](missing-objects.md); floor spout verified against
+Dolphin, wall spout still to see). Checks now go through
+[verification.md](verification.md) and `tools/gate.sh`.
+
 Fixed 2026-10-01: A1's lifts 402/403 (a teleport swept the item touch
 test across secret walls, `21ad4e4`); the crystal pickup's sparkle that
 never ended (effect emitters now stop with their effect, `2ed607c`);

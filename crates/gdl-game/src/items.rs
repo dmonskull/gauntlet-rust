@@ -63,6 +63,7 @@ impl Plugin for ItemsPlugin {
                     build_items.run_if(resource_exists_and_changed::<LevelPopulation>),
                     attach_models,
                     pose_items,
+                    (attach_item_emitters, drive_item_emitters).chain(),
                     show_rocks,
                     place_falling,
                     show_contents,
@@ -1588,6 +1589,88 @@ fn attach_models(
             }
             None => commands.entity(entity).despawn(),
         }
+    }
+}
+
+/// One of an item model's particle systems: the item, the node it sprays
+/// from and its direction in that node's frame.
+#[derive(Component)]
+struct ItemEmitter {
+    placement: usize,
+    bone: Entity,
+    direction: Vec3,
+    /// For the log: on last frame, and the most particles and the highest
+    /// reach this burst.
+    was_on: bool,
+    most: usize,
+    peak: f32,
+}
+
+/// Gives each new item model its atree's particle systems (a fire spout's
+/// flame), off until [`drive_item_emitters`] turns them on.
+fn attach_item_emitters(
+    mut commands: Commands,
+    rigs: Query<(&PlacementIndex, &ItemRig), Added<ItemRig>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (&PlacementIndex(placement), rig) in &rigs {
+        for (k, (node, params, material, direction)) in rig.particles.iter().enumerate() {
+            let Some(&bone) = rig.bones.get(*node) else { continue };
+            let seed = (placement as u32).wrapping_mul(31).wrapping_add(k as u32);
+            let e = crate::particles::spawn_item_emitter(params.clone(), material.clone(), seed, &mut commands, &mut meshes);
+            commands.entity(e).insert(ItemEmitter { placement, bone, direction: *direction, was_on: false, most: 0, peak: 0.0 });
+            debug!("item {placement}: particle system on node {node}");
+        }
+    }
+}
+
+/// Moves each item particle system with its node and switches it with its
+/// item: a damage tile's flame runs while the tile is out of its `OFF`
+/// action (`ONA`, `ON`, `ONB`) — a stand-in: which actions the game's
+/// system sprays in isn't traced (docs/missing-objects.md); other items'
+/// systems stay off until each is checked against the original. A system
+/// whose model is gone goes too.
+fn drive_item_emitters(
+    mut commands: Commands,
+    items: Res<LevelItems>,
+    bones: Query<&GlobalTransform>,
+    mut emitters: Query<(Entity, &mut ItemEmitter, &mut crate::particles::Emitter)>,
+) {
+    for (entity, mut item_emitter, mut emitter) in &mut emitters {
+        let Ok(bone) = bones.get(item_emitter.bone) else {
+            commands.entity(entity).try_despawn();
+            continue;
+        };
+        let view = items.view(item_emitter.placement);
+        let out = view.as_ref().is_some_and(|v| v.live && v.ty.class == ItemClass::DamageTile && v.state != 0);
+        let direction = bone.rotation() * item_emitter.direction;
+        emitter.follow(bone.translation(), direction, out);
+        // The log: each burst's start (where and which way) and, as it
+        // ends, how many particles were out at most and how high they got.
+        let (count, top) = emitter.reach();
+        if out && !item_emitter.was_on {
+            let p = emitter.params();
+            debug!(
+                "item {} flame on at {:.2} along {:.2}: speed {} life {:?} rise {} spread {:.3} rate {} sizes {:?} additive {}",
+                item_emitter.placement, bone.translation(), direction, p.speed, p.life, p.rise, p.spread, p.rate, p.sizes, p.additive
+            );
+            item_emitter.most = 0;
+            item_emitter.peak = 0.0;
+        }
+        if out && count > item_emitter.most && count >= 60 {
+            let h = emitter.heights();
+            let q = |f: f32| h[((h.len() - 1) as f32 * f) as usize];
+            debug!(
+                "item {} flame column: {} particles, heights min {:.2} q1 {:.2} median {:.2} q3 {:.2} max {:.2}",
+                item_emitter.placement, h.len(), q(0.0), q(0.25), q(0.5), q(0.75), q(1.0)
+            );
+        }
+        item_emitter.most = item_emitter.most.max(count);
+        item_emitter.peak = item_emitter.peak.max(top);
+        if !out && item_emitter.was_on {
+            debug!("item {} flame off: at most {} particles, {:.2} high", item_emitter.placement, item_emitter.most, item_emitter.peak);
+        }
+        item_emitter.was_on = out;
     }
 }
 

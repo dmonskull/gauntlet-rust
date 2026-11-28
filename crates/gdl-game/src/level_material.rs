@@ -96,6 +96,10 @@ pub struct LevelMaterial {
     /// Its light is set by whoever draws it, not kept on the level's (the
     /// menus' arrow, `menu_arrow.rs`).
     pub own_light: bool,
+    /// Moves it in the see-through draw order (sorted far to near): above
+    /// zero it draws after things that far nearer the camera
+    /// ([`LevelMaterial::drawn_last`]).
+    pub sort_bias: f32,
 }
 
 /// Pipeline variant: depth test and depth write on or off.
@@ -142,6 +146,7 @@ impl LevelMaterial {
             depth_write: true,
             blend_depth_write: false,
             own_light: false,
+            sort_bias: 0.0,
         }
     }
 
@@ -211,11 +216,28 @@ impl LevelMaterial {
         self.depth_write = write;
         self
     }
+
+    /// Drawn after every other see-through thing (particles): they write no
+    /// depth, so the level's blended layers, sorted later, painted over
+    /// them (a fire spout's flame behind its own vent and floor). Still
+    /// depth-tested, so solid things in front hide them.
+    pub fn drawn_last(mut self) -> Self {
+        self.sort_bias = DRAWN_LAST;
+        self
+    }
 }
+
+/// [`LevelMaterial::drawn_last`]'s bias, in view-depth units: past any
+/// distance in a level.
+const DRAWN_LAST: f32 = 10_000.0;
 
 impl Material for LevelMaterial {
     fn fragment_shader() -> ShaderRef {
         "embedded://gdl_game/level.wgsl".into()
+    }
+
+    fn depth_bias(&self) -> f32 {
+        self.sort_bias
     }
 
     fn alpha_mode(&self) -> AlphaMode {

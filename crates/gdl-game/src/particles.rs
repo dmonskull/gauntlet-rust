@@ -202,7 +202,7 @@ impl Params {
     /// The material its particles are drawn with.
     pub fn material(&self, image: Option<Handle<Image>>, materials: &mut Assets<LevelMaterial>) -> Handle<LevelMaterial> {
         let mode = if self.additive { AlphaMode::Add } else { AlphaMode::Blend };
-        materials.add(LevelMaterial::new(image, None, mode).with_depth(true, false))
+        materials.add(LevelMaterial::new(image, None, mode).with_depth(true, false).drawn_last())
     }
 
     /// The most particles alive at once.
@@ -240,6 +240,9 @@ pub struct Emitter {
     /// An effect's burst: seconds since it started (the world's systems
     /// run for good).
     burst: Option<f32>,
+    /// Gives off particles (an item's system only while its item is
+    /// out: a fire spout's flame); the ones already out live on.
+    active: bool,
 }
 
 impl Emitter {
@@ -287,7 +290,7 @@ pub fn spawn_emitters(
             let params = Params::of(r);
             let image = texture(&r.texture());
             let mode = if params.additive { AlphaMode::Add } else { AlphaMode::Blend };
-            let material = materials.add(LevelMaterial::new(image, None, mode).with_depth(true, false));
+            let material = materials.add(LevelMaterial::new(image, None, mode).with_depth(true, false).drawn_last());
             Some((params, material))
         });
         let Some((params, material)) = look.clone() else {
@@ -305,6 +308,7 @@ pub fn spawn_emitters(
                 rng: 0x9E37_79B9 ^ (i as u32).wrapping_mul(0x85EB_CA6B),
                 mesh: mesh.clone(),
                 burst: None,
+                active: true,
             },
             Mesh3d(mesh),
             MeshMaterial3d(material),
@@ -344,6 +348,7 @@ pub fn spawn_burst(
             rng: 0x9E37_79B9 ^ seed.wrapping_mul(0x85EB_CA6B) | 1,
             mesh: mesh.clone(),
             burst: Some(0.0),
+            active: true,
         },
         Mesh3d(mesh),
         MeshMaterial3d(material),
@@ -353,6 +358,68 @@ pub fn spawn_burst(
         bevy::camera::primitives::Aabb::from_min_max(origin - Vec3::splat(10.0), origin + Vec3::splat(10.0)),
         crate::world::LevelEntity,
     ));
+}
+
+/// An item's particle system (its atree's kind-4 node: a fire spout's
+/// flame). Drawn in world space like the others; its owner moves it with
+/// the item's node and switches it with the item's action
+/// ([`Emitter::follow`]). It starts off.
+pub fn spawn_item_emitter(
+    params: Params,
+    material: Handle<LevelMaterial>,
+    seed: u32,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+) -> Entity {
+    let mesh = meshes.add(empty_mesh());
+    commands
+        .spawn((
+            Emitter {
+                particles: Vec::with_capacity(params.capacity()),
+                params,
+                origin: Vec3::ZERO,
+                owed: 0.0,
+                rng: 0x9E37_79B9 ^ seed.wrapping_mul(0x85EB_CA6B) | 1,
+                mesh: mesh.clone(),
+                burst: None,
+                active: false,
+            },
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Transform::IDENTITY,
+            Visibility::default(),
+            bevy::camera::visibility::NoFrustumCulling,
+            crate::world::LevelEntity,
+        ))
+        .id()
+}
+
+impl Emitter {
+    /// Moves an item's system to its node (`origin`, spraying along
+    /// `direction`) and turns it on or off.
+    pub fn follow(&mut self, origin: Vec3, direction: Vec3, active: bool) {
+        self.origin = origin;
+        self.params.direction = direction.normalize_or(self.params.direction);
+        self.active = active;
+    }
+
+    /// Its values (for logs).
+    pub fn params(&self) -> &Params {
+        &self.params
+    }
+
+    /// How many particles are out, and the highest one's height above
+    /// the origin (for logs: a fire spout's column).
+    pub fn heights(&self) -> Vec<f32> {
+        let mut h: Vec<f32> = self.particles.iter().map(|p| p.position.y - self.origin.y).collect();
+        h.sort_by(f32::total_cmp);
+        h
+    }
+
+    pub fn reach(&self) -> (usize, f32) {
+        let top = self.particles.iter().map(|p| p.position.y - self.origin.y).fold(0.0, f32::max);
+        (self.particles.len(), top)
+    }
 }
 
 fn empty_mesh() -> Mesh {
@@ -371,14 +438,14 @@ fn simulate(
     mut commands: Commands,
     time: Res<Time<Virtual>>,
     cameras: Query<(&Camera, &GlobalTransform), Or<(With<crate::camera::FlyCamera>, With<crate::first_person::PersonalCamera>)>>,
-    mut emitters: Query<(Entity, &mut Emitter)>,
+    mut emitters: Query<(Entity, &mut Emitter, &mut Transform)>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let dt = time.delta_secs().min(0.1);
     let Some((_, cam)) = cameras.iter().find(|(c, _)| c.is_active) else { return };
     let (right, up) = (cam.right().as_vec3(), cam.up().as_vec3());
     let mut logged = false;
-    for (entity, mut e) in &mut emitters {
+    for (entity, mut e, mut place) in &mut emitters {
         let t = time.elapsed_secs();
         if !logged && (t % 10.0) < dt && t > 1.0 {
             logged = true;
@@ -392,7 +459,7 @@ fn simulate(
         let e = &mut *e;
         // An effect's burst gives off particles for its first time and is
         // gone after its second (or once its last particle has died).
-        let emitting = match e.burst.as_mut() {
+        let emitting = e.active && match e.burst.as_mut() {
             None => true,
             Some(age) => {
                 *age += dt;
@@ -426,7 +493,12 @@ fn simulate(
         }
         e.particles.retain(|p| p.age < p.life);
 
-        // Draw.
+        // Draw. The entity stands at the emitter and its squares are built
+        // around it: the renderer sorts see-through things by where their
+        // entity is, and an entity left at the world's origin was drawn
+        // before (so under) the blended floor layers nearer the camera — a
+        // fire spout's flame lost under its floor.
+        place.translation = e.origin;
         let Some(mesh) = meshes.get_mut(&e.mesh) else { continue };
         let n = e.particles.len();
         let mut positions = Vec::with_capacity(n * 4);
@@ -440,7 +512,7 @@ fn simulate(
             let a = keyed(e.params.alphas, t);
             let base = positions.len() as u32;
             for (sx, sy, u, v) in [(-1.0, -1.0, 0.0, 1.0), (1.0, -1.0, 1.0, 1.0), (1.0, 1.0, 1.0, 0.0), (-1.0, 1.0, 0.0, 0.0)] {
-                positions.push((p.position + (right * sx + up * sy) * half).to_array());
+                positions.push((p.position - e.origin + (right * sx + up * sy) * half).to_array());
                 // Raw 0–1 values: the level shader multiplies them in gamma
                 // space like the game's vertex colours (× 2 there, so half).
                 colours.push([0.5 * c.x, 0.5 * c.y, 0.5 * c.z, a]);
