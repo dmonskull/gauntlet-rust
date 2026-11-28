@@ -643,8 +643,22 @@ struct CritterDrop {
 }
 
 /// Fields before a dropped item can be picked up (a stand-in: the game
-/// tosses it out, and it can be had where it lands).
+/// tosses it out, and it can be had 10 fields after it lands).
 const DROP_DELAY: i32 = 30;
+
+/// Where a dropped item comes to rest: the game tosses it out from where
+/// the critter fell (`docs/critters.md`, "The drop") and, as the toss
+/// ends, drops it onto the floor below like any item (searching 4 above
+/// to 10 below, radius 1, and 0.1 up: `items.rs`'s build). The toss's
+/// flight isn't ported yet; the floor drop is — without it an item stayed
+/// at the critter's own height, inside whatever it died over (Mark's
+/// banana by a monster portal, levelG1).
+fn drop_spot(at: [f32; 3], ground: Option<&LevelGround>) -> [f32; 3] {
+    match ground.and_then(|g| g.0.floor_height(at)) {
+        Some(y) => [at[0], y + 0.1, at[2]],
+        None => at,
+    }
+}
 
 /// A target on a critter: one of its hit spheres (its type's `NODE`
 /// records, numbered across the body and its parts), or — `node` none —
@@ -2690,10 +2704,12 @@ fn drop_items(
     (population, contents): (Option<Res<LevelPopulation>>, Option<Res<ContentModels>>),
     mut models: Query<&mut Transform>,
     (mut hints, mut loot): (MessageWriter<ShowHint>, MessageWriter<BossLoot>),
+    ground: Option<Res<LevelGround>>,
 ) {
     let (Some(mut level), Some(mut items)) = (level, items) else { return };
     loot.write_batch(std::mem::take(&mut level.loot));
-    for d in std::mem::take(&mut level.drops) {
+    for mut d in std::mem::take(&mut level.drops) {
+        d.at = drop_spot(d.at, ground.as_deref());
         let dropped = if let Some(h) = d.held {
             if let Some(m) = items.drop_held(h, d.at, DROP_DELAY)
                 && let Ok(mut t) = models.get_mut(m)
