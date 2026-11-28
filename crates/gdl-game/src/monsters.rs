@@ -1411,10 +1411,17 @@ fn tick_monsters(
             if matches!(m.frame_ai, 2 | 4) && direct.is_some() && m.target_distance <= WANDER_CHASE {
                 m.frame_ai = if m.aware { 0 } else { unaware_ai(m.number) };
             }
+            // Death (AI 3) chases as AI 0 while it's aware of a target.
+            if m.frame_ai == 3 && direct.is_some() && m.aware {
+                m.frame_ai = 0;
+            }
             let turn_to = match (m.frame_ai, direct) {
                 (5 | 6, _) => Some(unaware(m, collision, &bodies, entity)),
                 // The wanderers go their own way until a player comes close.
                 (2 | 4, _) => Some(wander(m, direct)),
+                // AI 0 (and the wanderers' close-up ticks) search for a
+                // free heading; the other chasers steer as AI 7.
+                (0, Some(direct)) if m.aware => Some(search_heading(m, direct, collision, &bodies, entity)),
                 (_, Some(direct)) if m.aware => {
                     let player = target.map_or(m.position, |t| t.feet);
                     Some(steer(m, direct, player, collision, &bodies, entity))
@@ -1903,6 +1910,52 @@ fn steer(
         m.last_heading = m.heading;
         m.heading = h;
     }
+    h
+}
+
+/// AI 0's searching step: 22.5° (`docs/monsters.md`, "AI 0").
+const SEARCH_STEP: f32 = PI / 8.0;
+/// Headings AI 0 tries before going straight at the player.
+const SEARCH_TRIES: usize = 9;
+/// A turn of at most this (2°) counts as going straight on.
+const STRAIGHT_ON: f32 = 0.034_906_585;
+/// AI 0 never takes a heading this far (178°) round from its own.
+const RIGHT_ROUND: f32 = 3.106_686_1;
+
+/// The heading AI 0 takes toward the player (`docs/monsters.md`, "AI 0"):
+/// from the heading straight at it, up to nine headings 22.5° apart, all
+/// round the side the monster avoids by, and the first one whose next step
+/// is free — and that neither undoes a turn it has just made (unless it
+/// was going straight on) nor turns it right round — is taken; with none
+/// free it goes straight at the player. While the wait a block set runs,
+/// it keeps its heading.
+fn search_heading(m: &mut Monster, direct: f32, collision: &LevelCollision, bodies: &[Body], me: Entity) -> f32 {
+    if m.avoid_timer > 0.0 {
+        m.avoid_timer -= FIELDS_PER_TICK;
+        return m.heading;
+    }
+    let step = m.stats.speed_per_tick / FIELDS_PER_TICK;
+    let went_straight = locomotion::wrap(m.heading - m.last_heading).abs() <= STRAIGHT_ON;
+    let mut h = direct;
+    let mut found = None;
+    for k in 0..SEARCH_TRIES {
+        if k > 0 {
+            h = if m.avoid_side < 1 { h - SEARCH_STEP } else { h + SEARCH_STEP };
+        }
+        h = locomotion::wrap(h);
+        let undoes = !went_straight && locomotion::wrap(h - m.last_heading).abs() <= STRAIGHT_ON;
+        if undoes || locomotion::wrap(h - m.heading).abs() >= RIGHT_ROUND {
+            continue;
+        }
+        let ahead = [m.position[0] + h.dsin() * step, m.position[1], m.position[2] + h.dcos() * step];
+        if !look_ahead_blocked(m, ahead, collision, bodies, me) {
+            found = Some(h);
+            break;
+        }
+    }
+    let h = found.unwrap_or(direct);
+    m.last_heading = m.heading;
+    m.heading = h;
     h
 }
 
