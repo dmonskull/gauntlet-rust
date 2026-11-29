@@ -1358,7 +1358,11 @@ fn launch_monster(
             })
             .clone();
         debug!("enemy {} throws a {kind:?}: {damage} damage from {:?}", shot.enemy, launch.start);
-        spawn_projectile(&mut commands, model.as_deref(), Owner::Monster(shot.monster), &launch, &t, t.radius, damage, 0, 1.0);
+        let e = spawn_projectile(&mut commands, model.as_deref(), Owner::Monster(shot.monster), &launch, &t, t.radius, damage, 0, 1.0);
+        // A bomb's slot gives off a red light (`point_lights.rs`).
+        if kind == MissileKind::Bomb {
+            commands.entity(e).insert(crate::point_lights::GivesLight(crate::point_lights::BOMB_LIGHT));
+        }
     }
 }
 

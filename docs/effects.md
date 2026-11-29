@@ -81,7 +81,7 @@ levelA1 `GDL_LOOK_AT="0,-1,-10,24" GDL_SHOT_AT=300 GDL_SHOTS=12
 GDL_SHOT_EVERY=15`): the light potion's starburst spreads round the hero
 and the grunts near it die.
 
-Stand-ins: the effects' own lights aren't cast; the blast front is
+Stand-ins: the blast front is
 checked against targets' centres; the shield's contact damage follows the
 decoded numbers but its timing (every tick it touches) is a guess.
 

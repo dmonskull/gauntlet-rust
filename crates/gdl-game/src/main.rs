@@ -58,6 +58,7 @@ mod particles;
 mod party;
 mod pickup_notices;
 mod play_camera;
+mod point_lights;
 mod player;
 mod player_state;
 mod power_looks;
@@ -142,6 +143,7 @@ fn main() {
     .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.03)))
     .add_plugins((
         level_material::LevelMaterialPlugin,
+        point_lights::PointLightsPlugin,
         gamma::GammaBlendPlugin,
         camera::CameraPlugin,
         character::CharacterPlugin,

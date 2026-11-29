@@ -63,7 +63,7 @@ impl Plugin for PlayCameraPlugin {
 /// Each level's camera record, light and boss camera, by lower-case level
 /// folder (`levela1`).
 #[derive(Resource, Default)]
-struct LevelCameras(HashMap<String, (LevelCamera, LevelLight, Option<BossCamera>)>);
+struct LevelCameras(HashMap<String, (LevelCamera, LevelLight, Option<BossCamera>, u32)>);
 
 #[derive(Resource)]
 pub struct PlayCamera {
@@ -458,6 +458,9 @@ fn locator_view(l: &gdl_formats::population::Locator, focus: [f32; 3]) -> ([f32;
     (eye.to_array(), target.to_array())
 }
 
+/// `LEVL +0x00` flag 8: a dark level (`levelS5`).
+const DARK: u32 = 8;
+
 fn load_level_cameras(mut commands: Commands, mut game: ResMut<LoadedGame>) {
     let mut cameras = LevelCameras::default();
     let wads: Vec<String> = game
@@ -474,7 +477,7 @@ fn load_level_cameras(mut commands: Commands, mut game: ResMut<LoadedGame>) {
         match game.install.read(&path).map_err(|e| e.to_string()).and_then(|b| WorldData::parse(&b).map_err(|e| e.to_string())) {
             Ok(world) => {
                 for level in &world.levels {
-                    let record = (world.cameras[level.camera].clone(), level.light, level.boss_camera);
+                    let record = (world.cameras[level.camera].clone(), level.light, level.boss_camera, level.flags);
                     cameras.0.insert(level.folder().to_ascii_lowercase(), record);
                 }
             }
@@ -513,10 +516,12 @@ fn start(
     let resumed = resume.on(&population.level).and_then(|spots| spots.iter().flatten().next().map(|(at, _)| *at));
     let records = cameras.and_then(|c| c.0.get(&population.level.to_ascii_lowercase()).cloned());
     // The level's light lights everything that isn't prelit.
-    *scene_light = records.as_ref().map_or_else(SceneLight::default, |(_, light, _)| SceneLight::new(light));
-    let boss_record = records.as_ref().and_then(|(_, _, b)| *b);
+    *scene_light = records.as_ref().map_or_else(SceneLight::default, |(_, light, _, _)| SceneLight::new(light));
+    // A dark level (flag 8): the heroes carry lights (`point_lights.rs`).
+    commands.insert_resource(crate::point_lights::DarkLevel(records.as_ref().is_some_and(|r| r.3 & DARK != 0)));
+    let boss_record = records.as_ref().and_then(|(_, _, b, _)| *b);
     let record = records
-        .map(|(c, _, _)| c)
+        .map(|(c, _, _, _)| c)
         .unwrap_or(LevelCamera { mode: 0, pitch_limit: 0.35, bounds: None, near: 24.0, far: 32.0 });
     // Only plain camera points are picked by distance; starting, intro and
     // trigger cameras are chosen by events.

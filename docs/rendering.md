@@ -128,10 +128,63 @@ direction `+0xF0`, colour `+0xFC`, intensity `+0x108` — ambient 0.8 and a
 white light along (−1, −6, 2) in every level except B6. Up to three lights
 are supported (`+0x9C` count, `+0xBC` array of the lighting environment);
 the levels use one. Prelit vertices are multiplied by the instance colour
-instead. Point lights (the `r13-0x6a9c` list) aren't implemented yet.
+instead, and the point lights are added to them too.
 
 We light per pixel in `level.wgsl` with the same formula (`SceneLight`,
 set from the level's record when it loads).
+
+## Point lights
+
+**The pool** (lighting environment `+0x1C` of `r13-0x6b20`): 13 records of
+`0x50` from `+0x28C`, a free list (`+0xB8`) and a used list (`+0xB4`,
+newest first, linked at `+0x28`). `FUN_80067988` empties it every frame
+(`FUN_800c0ff0`), and the frame's sources add theirs with
+`FUN_800c0dd8(range, strength, place, colour)`: colour `+0x00`, place
+`+0x10`, range `+0x20`, strength `+0x24`; with none free the oldest is
+taken back (`FUN_800c0ed0(0)`, the list's tail). Before drawing,
+`FUN_800c9744` turns each into a light: place, k = 1 / range²
+(`r2-0x476c` = 1), colour × 128 (`r2-0x471c`: in byte units, 0x80 = 1.0),
+strength × the environment's `+0x98` (1). For each instance
+`FUN_800c3bbc` (with `r13-0x7bc4` set, always) calls `FUN_800c5f20(its
+radius)`, which keeps the lights whose range reaches its bounds (12 at
+most) in the object's space at `0x802cbed8`, for the render context's
+`+0x74`/`+0x70`.
+
+**Per vertex** (`FUN_800c48c0`), after the lit (N·L) or prelit (vertex
+colour) colour, for each kept light with D from the vertex to the light:
+N·D > 0 and 1 − k|D|² > 0 add min(1, N·D × strength × (1 − k|D|²) / |D|²)
+× colour; the sum is clamped to 0–255. World geometry is lit by them as
+characters and items are.
+
+**The sources** are an effect slot's light (`FUN_800910e4(range, slot,
+colour)`: slot `0x802855a8` range, `0x80285598` colour; default white
+`0x801274d8`), cast by `FUN_80094418` every frame while the range is above
+0, 1 above the slot (`r2-0x5698`), strength 2 (`r13-0x7d08`), range × an
+envelope × 1 (`r13-0x7d0c`) — 1, but for slots with flag `0x20` and not
+`0x10`, which rise and fall over their life less `0x80285614`
+(lifetime `0x80285604`; not traced: here 1) — and the heroes' in a dark level.
+Who sets a slot's light:
+
+| caller | what | colour | range |
+| --- | --- | --- | --- |
+| `FUN_8002fc08` | a monster's bomb (missile kind 1) | red (2, 0, 0), `0x80119bf4` | 5 (`r2-0x73b8`) |
+| `FUN_80089114` | a hero's `DAMG` effect (power, turbo, combo blows) | by class, `0x80120568`: red, blue, cyan, green for WAR, VAL, WIZ, ARC (and again for the next four) | 2 × the record's `+0x18` (else `+0x10`) |
+| `FUN_80091c9c` | the co-op combo's COMBO_SPH | the partner's colour (`0x801218bc` → `0x80121868`) | 10 (`r2-0x56c4`) |
+
+Potion blasts cast none. **A dark level** (`LEVL +0x00` flag 8, only
+`levelS5`): in play (mode `0x4010`) each hero gives off a light 10
+(`r13-0x7d88`) above its top point, range 20 (`r13-0x7d8c`), strength 10
+(`r13-0x7d90`), in its colour (`0x8011f9c0`: yellow (2, 2, 1.5), blue
+(1.5, 1.5, 2), red (2, 1.5, 1.5), green (1.5, 2, 1.5)); and the ambient
+there is clamp(the level's × `r13-0x715c` − 1, 0, 1) = 0 (`FUN_80067988`,
+`FUN_800b64cc`; not done here).
+
+`point_lights.rs` keeps the frame's lights (`GivesLight` on an entity, the
+heroes in a dark level) and writes them into one storage buffer every
+level material reads (binding 10). Done: the monsters' bombs and the dark
+level's heroes; the hero `DAMG` effects and the co-op combo aren't ported
+yet. Stand-ins: per pixel, from every light, where the game lights per
+vertex from the 12 reaching the object.
 
 ## Colour space
 

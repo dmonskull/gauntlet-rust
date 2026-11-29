@@ -35,6 +35,34 @@
 @group(#{MATERIAL_BIND_GROUP}) @binding(8) var<uniform> depth_offset: vec4<f32>;
 // An action's texture wipe: (u * x + y, v * z + w); (1, 0, 1, 0) for none
 @group(#{MATERIAL_BIND_GROUP}) @binding(9) var<uniform> wipe: vec4<f32>;
+// The frame's point lights (point_lights.rs): [0].x the count, then per
+// light (place, 1 / range^2) and (colour, strength)
+@group(#{MATERIAL_BIND_GROUP}) @binding(10) var<storage, read> point_lights: array<vec4<f32>>;
+
+// What the point lights add at a point: for each, min(1, N.D x strength x
+// (1 - |D|^2 / range^2) / |D|^2) x its colour, D from the point to the light,
+// where N.D and the falloff are above 0.
+fn point_light(world: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    var sum = vec3(0.0);
+    let len = length(normal);
+    if (len < 1e-4) {
+        return sum;
+    }
+    let n = normal / len;
+    let count = u32(point_lights[0].x);
+    for (var i = 0u; i < count; i = i + 1u) {
+        let p = point_lights[1u + 2u * i];
+        let c = point_lights[2u + 2u * i];
+        let d = p.xyz - world;
+        let dd = max(dot(d, d), 1e-6);
+        let nd = dot(n, d);
+        let fall = 1.0 - p.w * dd;
+        if (nd > 0.0 && fall > 0.0) {
+            sum = sum + min(nd * c.w * fall / dd, 1.0) * c.rgb;
+        }
+    }
+    return sum;
+}
 
 // The mesh's tag (flash.rs): bits 0-23 a colour (0xRRGGBB, opaque); bit 24
 // draws it as the texture over the object (override −4), bit 25 in place of
@@ -92,9 +120,11 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let n = in.world_normal;
         let len = length(n);
         let d = select(0.0, max(dot(n / max(len, 1e-6), light_dir.xyz), 0.0), len > 1e-4);
-        ras = vec4(clamp(light_color.a * (vec3(light_dir.w) + d * light_color.rgb), vec3(0.0), vec3(1.0)), in.color.a);
+        let base = light_color.a * (vec3(light_dir.w) + d * light_color.rgb);
+        ras = vec4(clamp(base + point_light(in.world_position.xyz, n), vec3(0.0), vec3(1.0)), in.color.a);
     } else {
-        ras = in.color;
+        // Prelit: the point lights add to the vertex colour.
+        ras = vec4(clamp(in.color.rgb + point_light(in.world_position.xyz, in.world_normal), vec3(0.0), vec3(1.0)), in.color.a);
     }
 #endif
     color = color * ras;

@@ -91,6 +91,9 @@ pub struct LevelMaterial {
     /// (1, 0, 1, 0).
     #[uniform(9)]
     pub wipe: Vec4,
+    /// The frame's point lights (`point_lights.rs`): the one shared buffer.
+    #[storage(10, read_only)]
+    pub point_lights: Handle<bevy::render::storage::ShaderStorageBuffer>,
     pub alpha_mode: AlphaMode,
     /// The game's per-instance depth switches (render flags 0x40, 0x80).
     pub depth_test: bool,
@@ -147,6 +150,7 @@ impl LevelMaterial {
             uv_offset: Vec4::new(0.0, 0.0, if alpha_mode == AlphaMode::Add { 1.0 } else { 0.0 }, 0.0),
             depth_offset: Vec4::ZERO,
             wipe: NO_WIPE,
+            point_lights: crate::point_lights::POINT_LIGHTS,
             alpha_mode,
             depth_test: true,
             depth_write: true,
