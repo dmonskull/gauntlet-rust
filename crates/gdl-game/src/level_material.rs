@@ -86,6 +86,11 @@ pub struct LevelMaterial {
     /// y: environment-mapped ([`LevelMaterial::env_mapped`]).
     #[uniform(8)]
     pub depth_offset: Vec4,
+    /// An action's texture wipe (`docs/rendering.md`, "UV Scale Add"):
+    /// the texture's coordinates become (u × x + y, v × z + w); identity
+    /// (1, 0, 1, 0).
+    #[uniform(9)]
+    pub wipe: Vec4,
     pub alpha_mode: AlphaMode,
     /// The game's per-instance depth switches (render flags 0x40, 0x80).
     pub depth_test: bool,
@@ -141,6 +146,7 @@ impl LevelMaterial {
             // destination's alpha alone, which Bevy's `Add` expects).
             uv_offset: Vec4::new(0.0, 0.0, if alpha_mode == AlphaMode::Add { 1.0 } else { 0.0 }, 0.0),
             depth_offset: Vec4::ZERO,
+            wipe: NO_WIPE,
             alpha_mode,
             depth_test: true,
             depth_write: true,
@@ -226,6 +232,9 @@ impl LevelMaterial {
         self
     }
 }
+
+/// No texture wipe: the coordinates as they are.
+pub const NO_WIPE: Vec4 = Vec4::new(1.0, 0.0, 1.0, 0.0);
 
 /// [`LevelMaterial::drawn_last`]'s bias, in view-depth units: past any
 /// distance in a level.

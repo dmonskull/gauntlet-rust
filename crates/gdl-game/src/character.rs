@@ -194,6 +194,12 @@ pub fn load_monster(install: &mut GameInstall, name: &str) -> Result<CharacterDa
 /// Height of blob shadows above the feet.
 const SHADOW_LIFT: f32 = 0.1;
 
+/// A hero's glow node, found by name as the hero is built, and the draw
+/// flags ORed into it then: 0x800000 additive, 0x10 and 0x800 outside the
+/// draw mask (`docs/rendering.md`, "Blending and depth").
+const HERO_GLOW: &str = "CFGLOW";
+const HERO_GLOW_FLAGS: u32 = 0x0080_0810;
+
 /// The meshes one model object is drawn with.
 type PartMeshes = Vec<(Handle<Mesh>, Handle<LevelMaterial>)>;
 
@@ -523,12 +529,17 @@ impl CharacterModel {
         let mut flipbooks = Vec::new();
         for (i, node) in data.skeleton.nodes.iter().enumerate() {
             // The game hides DUMMY nodes and nodes with the hidden render flag.
-            // The rest draw with their render flags. Glows (CFXPGLOW: additive,
-            // camera-facing) get their texture from the effects system at run
-            // time (the instance's texture override), so they wait for effects.
-            let visible = node.has_model() && !node.hidden() && node.name != "DUMMY" && !node.name.ends_with("GLOW");
+            // The rest draw with their render flags and their own textures,
+            // glows too (the wizard's CFXPGLOW, the ice monsters' XCCFGLOW,
+            // the lich's attack glows). Only a hero's `%sCFGLOW` is singled
+            // out: building the hero finds it by name and ORs 0x800810 into
+            // its draw flags, making it additive (`docs/rendering.md`, "Item
+            // models"). Its node carries a plain camera-facing 0x04001800,
+            // and no monster node has that name.
+            let visible = node.has_model() && !node.hidden() && node.name != "DUMMY";
             let own = if visible { object_index(&format!("{}{}", data.skeleton.name, node.name)) } else { None };
-            parts.push((build(own, node.render_flags), Billboard::from_flags(node.render_flags)));
+            let flags = if node.name == HERO_GLOW { node.render_flags | HERO_GLOW_FLAGS } else { node.render_flags };
+            parts.push((build(own, flags), Billboard::from_flags(flags)));
             if node.kind == NodeKind::Flipbook {
                 let frames: Vec<(u16, Vec<PartMeshes>)> = (0..data.clips.actions.len())
                     .map(|a| {
@@ -842,7 +853,7 @@ fn show_look(
     }
     let binding = model.bindings.get(&part.shared.id()).copied();
     let texture = look.texture.clone().filter(|(b, ..)| Some(*b) == binding);
-    if texture.is_none() && look.alpha.is_none() {
+    if texture.is_none() && look.alpha.is_none() && look.wipe.is_none() {
         if current != part.shared.id() {
             material.0 = part.shared.clone();
         }
@@ -850,7 +861,7 @@ fn show_look(
         return;
     }
     let Some(diffuse) = materials.get(&part.shared).map(|m| m.diffuse.as_ref().map(Handle::id)) else { return };
-    let wanted = (Look { texture, alpha: look.alpha }, diffuse);
+    let wanted = (Look { texture, alpha: look.alpha, wipe: look.wipe }, diffuse);
     if part.shown.as_ref() != Some(&wanted) {
         let Some(mut m) = materials.get(&part.shared).cloned() else { return };
         if let Some((_, image, blend)) = &wanted.0.texture {
@@ -862,6 +873,9 @@ fn show_look(
             if alpha < 255 {
                 m.widen_alpha(AlphaMode::Blend);
             }
+        }
+        if let Some(w) = wanted.0.wipe {
+            m.wipe = Vec4::from_array(w);
         }
         match &part.copy {
             Some(copy) => {

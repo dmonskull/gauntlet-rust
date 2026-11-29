@@ -33,6 +33,8 @@
 // y: environment-mapped (render flag 0x8000): the texture's coordinates
 // come from the normals, as the chrome's do
 @group(#{MATERIAL_BIND_GROUP}) @binding(8) var<uniform> depth_offset: vec4<f32>;
+// An action's texture wipe: (u * x + y, v * z + w); (1, 0, 1, 0) for none
+@group(#{MATERIAL_BIND_GROUP}) @binding(9) var<uniform> wipe: vec4<f32>;
 
 // The mesh's tag (flash.rs): bits 0-23 a colour (0xRRGGBB, opaque); bit 24
 // draws it as the texture over the object (override −4), bit 25 in place of
@@ -64,7 +66,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let tag = mesh_functions::get_tag(in.instance_index);
     let tag_color = vec4(f32((tag >> 16u) & 0xFFu), f32((tag >> 8u) & 0xFFu), f32(tag & 0xFFu), 255.0) / 255.0;
 #ifdef VERTEX_UVS_A
-    var uv = in.uv + uv_offset.xy;
+    var uv = vec2(in.uv.x * wipe.x + wipe.y, in.uv.y * wipe.z + wipe.w) + uv_offset.xy;
     if (params.x > 2.5 || depth_offset.y > 0.5) {
         // The chrome (override −3, draw flag 0x80000) and environment-
         // mapped instances (draw flag 0x20000): the texture's coordinates

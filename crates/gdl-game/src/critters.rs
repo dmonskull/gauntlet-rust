@@ -717,8 +717,8 @@ pub struct CritterLevel {
     victory: Option<Victory>,
     /// Events this tick, for `GDL_CRITTER_SHOT_ON`.
     events: Vec<&'static str>,
-    /// Stand-in look for critter missiles: their effect models are drawn by
-    /// the effects system (textures it supplies), which isn't done.
+    /// Stand-in look for a critter missile whose effect has no model in the
+    /// critter's folder or the effect bank.
     glow: (Handle<Mesh>, Handle<StandardMaterial>),
     rng: u32,
     /// The items the placed critters hold, and what the dead ones leave
@@ -3872,6 +3872,7 @@ fn launch(c: &Critter, me: Entity, d: &CritterDamage, damage: f32, level: &mut C
         dir = turn_dir(dir, d.yaw + spread, if d.flags & 8 != 0 { d.pitch } else { 0.0 });
     }
     let model = c.kind.effects.get(&e).map(|m| m.as_ref());
+    let has_model = model.is_some();
     let stop = hit_record(c, d, level.realm);
     info!(
         "critter {me:?} launches a missile: {damage:.0} damage at {speed:.0}/s from {start:?}, radius {:.2}, burst {:.1}",
@@ -3896,11 +3897,13 @@ fn launch(c: &Critter, me: Entity, d: &CritterDamage, damage: f32, level: &mut C
             life: None,
         },
     );
-    // Stand-in glow (half its burst radius): some effect models take their
-    // textures from the effects system, which doesn't supply them yet.
-    let (mesh, material) = level.glow.clone();
-    let glow = Transform::from_scale(Vec3::splat(0.5 * d.radius.max(1.0) / record.size.max(0.01)));
-    commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), glow, ChildOf(e)));
+    // The effect model draws with its own textures (FBALL_LOOP's
+    // FBALL_LP). Without one a glow of half the burst radius stands in.
+    if !has_model {
+        let (mesh, material) = level.glow.clone();
+        let glow = Transform::from_scale(Vec3::splat(0.5 * d.radius.max(1.0) / record.size.max(0.01)));
+        commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), glow, ChildOf(e)));
+    }
 }
 
 /// Walks at the move's speed (× the level's monster speed) in its

@@ -546,11 +546,10 @@ fn build_model(
         .filter_map(|&(node, object)| {
             // Each atree node draws with its render flags (blending, facing),
             // like a character's; hidden nodes and a chest's contents node
-            // (a placeholder card the game hides) don't draw. Unlike a
-            // hero's `CFGLOW`, which the effects system textures at run
-            // time, an item's glow is an ordinary part with its own texture
-            // (the red gem's `CFXP_GLOW` ring, the green potion's
-            // `XP_GLOW`; the others' names are cut short of "GLOW").
+            // (a placeholder card the game hides) don't draw. An item's
+            // glow is an ordinary part with its own texture (the red gem's
+            // `CFXP_GLOW` ring, the green potion's `XP_GLOW`; the others'
+            // names are cut short of "GLOW").
             let flags = match &r.atree {
                 Some(atree) => {
                     let n = &atree.nodes[node];

@@ -1759,8 +1759,8 @@ in the game) and the bosses on the 30 Hz tick, interpolated for drawing.
   quarter second later, at its share then). Stand-ins: they fly the
   missiles' 3 s (the game's end time is the effect record's life, else
   its clip's, but a moving slot's is moved on in flight in a way not
-  traced); a glow stands in for effects whose textures the effects system
-  would supply; no trails or spin. Kinds 2 and 8 (still effects) do
+  traced); a glow stands in only for an effect with no model; no trails
+  or spin. Kinds 2 and 8 (still effects) do
   nothing yet; breath cones (4), the safe rocks' kinds (5, 6) and the
   boss's loot (9) are done (for bosses too); grabs (7) aren't.
 - **Timing.** Critter time starts at 0 each level. Moves that have never
@@ -1819,8 +1819,9 @@ dragon.
       under `+0x38` (flag 8: straight).
     - Kind 1 adds yaw `+0x14` ± spread `+0x48`.
     - The model is the effect atree named by `SFXX +0x40` (e.g.
-      `FBALL_LOOP`), drawn at scale `+0x08`. It draws nothing without the
-      effects system, so a glowing sphere of half the hit radius stands in.
+      `FBALL_LOOP`), drawn at scale `+0x08` with its own textures
+      (`FBALL_LOOPCF_NS` draws `FBALL_LP`). Only when no model is found
+      does a glowing sphere of half the hit radius stand in.
   - Kind 4 is a breath cone: the node's forward axis turned by
     `+0x14`/`+0x1C`, length `+0x0C`, thickness `+0x08`, from `+0x10`
     outward. It hits every frame of a 0x83 window, subject to the 0.25 s

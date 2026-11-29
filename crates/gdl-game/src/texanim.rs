@@ -156,6 +156,8 @@ pub struct ModelMods {
 pub struct Look {
     pub texture: Option<(u16, Handle<Image>, AlphaMode)>,
     pub alpha: Option<u8>,
+    /// An action's texture wipe: (U scale, U shift, V scale, V shift).
+    pub wipe: Option<[f32; 4]>,
 }
 
 impl ModelMods {
@@ -230,10 +232,59 @@ impl RunMod {
                     }
                 }
             }
-            // Stand-in: an action's scrolls (texture wipes) aren't run.
+            // An action's scroll is a texture wipe: the texture's strip
+            // slides along the object (`docs/rendering.md`, "action
+            // scrolls").
+            TexModKind::ScrollU | TexModKind::ScrollV => {
+                let x = (frame - i32::from(m.phase)) as f32;
+                let (start, width) = wipe_span(x, m.period as f32, f32::from(m.count), frame);
+                let wipe = if m.kind == TexModKind::ScrollU { [width, start, 1.0, 0.0] } else { [1.0, 0.0, width, start] };
+                for &n in reach {
+                    if let Some(look) = looks.get_mut(n) {
+                        look.wipe = Some(wipe);
+                    }
+                }
+            }
             _ => {}
         }
     }
+}
+
+/// Where an action's texture wipe stands `x` frames past its phase
+/// (`docs/rendering.md`, "action scrolls"): the start and width of the
+/// texture's strip across the object, for `period` (the modifier's ticks
+/// per step) and `count`, with m the smaller of the two. It grows in over
+/// the first m frames, slides to [0, count / m] by `count`, then off until
+/// `count + m`; with a period longer than the count it shows whole. With m
+/// 0 it holds at the frame's place in the count, no wider than a line.
+fn wipe_span(x: f32, period: f32, count: f32, frame: i32) -> (f32, f32) {
+    let m = period.min(count);
+    if m == 0.0 {
+        let whole = count as i32;
+        let start = if whole != 0 { (frame % whole) as f32 / count } else { 0.0 };
+        return (start, 0.0);
+    }
+    if x <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let per = 1.0 / m;
+    let (start, end) = if x < m {
+        let wide = count * per;
+        let from = -2.0 * wide;
+        (x * per * ((1.0 - wide) - from) + from, 1.0)
+    } else if period > count {
+        (0.0, 1.0)
+    } else if x < count {
+        let across = count * per;
+        let from = 1.0 - across;
+        let t = (x - m) / (count - m);
+        (t * -from + from, t * (across - 1.0) + 1.0)
+    } else if x < count + m {
+        (per * (x - count), count * per)
+    } else {
+        (1.0, count * per)
+    };
+    (start, end - start)
 }
 
 /// The nodes a modifier run on `node` reaches: the node, then its
@@ -311,5 +362,29 @@ fn scroll(fixed: Res<Time<Fixed>>, anims: Option<Res<LevelTexAnims>>, mut materi
                 m.uv_offset[axis] = offset;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wipe_span;
+
+    fn close(a: (f32, f32), b: (f32, f32)) -> bool {
+        (a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5
+    }
+
+    #[test]
+    fn a_wipe_grows_in_slides_and_goes_as_the_game_works_it_out() {
+        // period 10, count 20: m 10, w = count / m = 2.
+        assert!(close(wipe_span(0.0, 10.0, 20.0, 0), (0.0, 0.0)));
+        // Growing in: start = x (1 + w) / m − 2w, to 1.
+        assert!(close(wipe_span(5.0, 10.0, 20.0, 5), (-2.5, 3.5)));
+        // Sliding: at x = count the strip is [0, w].
+        assert!(close(wipe_span(20.0, 10.0, 20.0, 20), (0.0, 2.0)));
+        // Going: [(x − count) / m, w] until count + m, then [1, w].
+        assert!(close(wipe_span(25.0, 10.0, 20.0, 25), (0.5, 1.5)));
+        assert!(close(wipe_span(40.0, 10.0, 20.0, 40), (1.0, 1.0)));
+        // A period longer than the count: shown whole.
+        assert!(close(wipe_span(25.0, 30.0, 20.0, 25), (0.0, 1.0)));
     }
 }
