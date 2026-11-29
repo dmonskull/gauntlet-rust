@@ -33,7 +33,7 @@ use crate::audio::{CALL_VOLUME, PlaySoundAt};
 use crate::breakables::BlastItem;
 use crate::character::{self, CharacterData, CharacterModel};
 use crate::combat::{self, CritterAim, Hit, TargetKind, Targetable};
-use crate::effects::{BlastAt, CritterBlast, OneShot, PotionBurst, StrikePotion, is_floor_potion};
+use crate::effects::{BlastAt, CritterBlast, EffectAt, OneShot, PotionBurst, StrikePotion, is_floor_potion};
 use crate::items::LevelItems;
 use crate::level::LoadedGame;
 use crate::level_material::LevelMaterial;
@@ -428,6 +428,11 @@ pub(crate) const HERO_TOP: f32 = 4.4;
 /// The gauntlets' shots, the breaths and an effect's own sound (a critter
 /// missile's where it stops) play at this requested volume.
 pub(crate) const LOUD: u8 = 0xE0;
+
+/// A monster's bomb going off (its missile record, `docs/projectiles.md`):
+/// the follow-up effect `0x17` and the hit and wall sound 2.
+const BOMB_BURST_FX: &str = "EXPSMALL";
+const BOMB_BURST_SOUND: &str = "S_LOBBER_BOMB";
 
 /// A missile in flight.
 #[derive(Component, Debug)]
@@ -1350,11 +1355,24 @@ fn launch_monster(
                 let atree = format!("{name}_{}", kind.name());
                 let mut folders = level.enemies.folders(shot.enemy);
                 folders.push(name.clone());
-                let data = folders.iter().find_map(|f| load_atree(&mut game, &format!("MONSTERS/{f}"), &atree));
-                if data.is_none() {
+                let found = folders.iter().find_map(|f| {
+                    let folder = format!("MONSTERS/{f}");
+                    load_atree(&mut game, &folder, &atree).map(|d| (d, folder))
+                });
+                if found.is_none() {
                     warn!("no model {atree} for enemy {}", shot.enemy);
                 }
-                data.map(|d| Arc::new(CharacterModel::build(&d, &mut meshes, &mut materials, &mut images)))
+                // With its bank's texture modifiers: a bomb's ACTIVE runs
+                // its fuse's five frames (`BOMB`).
+                found.map(|(d, folder)| {
+                    let texmods = game
+                        .install
+                        .read(&format!("{folder}/ANIM.PS2"))
+                        .ok()
+                        .and_then(|b| gdl_formats::texmod::TexMod::parse_all(&b).ok())
+                        .unwrap_or_default();
+                    Arc::new(CharacterModel::build_animated(&d, &texmods, &mut meshes, &mut materials, &mut images).0)
+                })
             })
             .clone();
         debug!("enemy {} throws a {kind:?}: {damage} damage from {:?}", shot.enemy, launch.start);
@@ -1389,6 +1407,7 @@ fn fly(
     (items, mut struck, mut rocks): (Option<Res<LevelItems>>, MessageWriter<StrikePotion>, MessageWriter<BlastItem>),
     (mut sounds, mut ricochet, mut blasts): (MessageWriter<PlaySoundAt>, Local<f64>, MessageWriter<CritterBlast>),
     anchors: Query<&GlobalTransform, Without<Projectile>>,
+    mut effects: MessageWriter<EffectAt>,
 ) {
     let dt = time.delta_secs();
     let now = time.elapsed_secs_f64();
@@ -1590,6 +1609,12 @@ fn fly(
                     potions.write(BlastAt { owner: p.owner.entity(), at, kind: b.kind, damage: b.damage, radius: b.radius });
                 } else if p.blast > 0.0 {
                     burst(p, at, now, &mut players, &bodies, &mut guard, &mut hits, &mut damage);
+                    // A monster's bomb: its record's follow-up effect and
+                    // its hit and wall sound (the same).
+                    if matches!(p.owner, Owner::Monster(_)) {
+                        effects.write(EffectAt { name: BOMB_BURST_FX, bank: None, at, facing: 0.0, scale: 1.0 });
+                        sounds.write(PlaySoundAt::faded(BOMB_BURST_SOUND, at, LOUD));
+                    }
                 }
                 commands.entity(entity).despawn();
             }

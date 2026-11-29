@@ -362,7 +362,21 @@ target), from the monster's `+0x54`; AIs `0x1C`, `0x1D` and `0x1F` fire on
 their ordinary attack flags instead. `FUN_8004e3b0` picks the kind: AI
 `0x10`/`0x17` arrow (0), `0x11`/`0x1A` bomb (1), anything else fireball (2).
 
-- Record at `0x80118B68` + type × `0x90` + kind × `0x30` (types 0–28).
+- Record at `0x80118B68` + type × `0x90` + kind × `0x30` (types 0–28):
+  `+0x00` kind bits, `+0x04` damage, `+0x08` speed, `+0x0C` radius,
+  `+0x10` blast, `+0x24` follow-up effect, `+0x28` hit sound, `+0x2C`
+  wall sound (`FUN_800937ac`: slot `0x80285656`, `0x80285664`,
+  `0x80285668`). Arrows have none; every bomb has EXPSMALL (`0x17`) and
+  sound 2 for both, `S_LOBBER_BOMB` (`FUN_8009d35c`: id 2 → catalog
+  `0x39`). When the slot stops (`FUN_80094418`) it plays one of the two
+  sounds by how it stopped (which case is which isn't traced; the bombs'
+  are the same), then becomes its follow-up effect (`FUN_80096d78`, flags `0x880` with a blast). A bomb's
+  slot also gives off a red light (`docs/rendering.md`, "Point lights").
+  The bomb's card (`<type>_BOMB`, node `CF_BOMB`) runs its fuse: the
+  bank's flipbook `BOMB` (owned by that atree, five frames a tick each)
+  on its ACTIVE action. Done here: the fuse, the bombs' EXPSMALL and
+  `S_LOBBER_BOMB`; the throw sounds
+  (`S_ENEMYARROW`, `S_ENEMYFIREBALL`) aren't played yet.
 - v = record `+0x08` × level `+0xC4`. Fireballs fly straight at the
   target (normalised); arrows and bombs are lobbed like the hero's with
   rise = dy + level `+0xC8` × (−2.5 + random 0…5) − 3.5 (arrows,
