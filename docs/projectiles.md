@@ -375,8 +375,22 @@ their ordinary attack flags instead. `FUN_8004e3b0` picks the kind: AI
   The bomb's card (`<type>_BOMB`, node `CF_BOMB`) runs its fuse: the
   bank's flipbook `BOMB` (owned by that atree, five frames a tick each)
   on its ACTIVE action. Done here: the fuse, the bombs' EXPSMALL and
-  `S_LOBBER_BOMB`; the throw sounds
-  (`S_ENEMYARROW`, `S_ENEMYFIREBALL`) aren't played yet.
+  `S_LOBBER_BOMB`.
+- **The throw's sound** (`FUN_8004e3b0`, once `FUN_8002fc08` made the
+  slot), at the missile's start, 0x7F: arrows `S_ENEMYARROW` (`0x30`,
+  `FUN_8009d664`); fireballs `S_ENEMYFIREBALL` (`0x32`, `FUN_8009d634`),
+  but a demon's (type 2) its realm's fire hole (`FUN_8009d51c`, by the
+  realm id `r13-0x7220`: 3 `S_FIREHOLEC`, 4 `S_FIREHOLED`, 6
+  `S_FIREHOLEF`, else `S_FIREHOLE`); bombs none. Done here.
+
+**The heroes' thrown models** from their effects banks draw some parts
+with a binding the bank leaves untextured (runtime flag `0x100`) and
+fills from its running flipbook, whose frames only `WEAPONS` holds (found
+by name): the wizard's and sorceress's skull and sparks (`WIZ_HEAD_<c>`,
+`PIXIE_<c>` on `STF_`/`WND_THROW<n>`), the knight's `FIRE_AXE_THROW`.
+They're built with their bank's modifiers and `WEAPONS` for names
+(`CharacterModel::build_with_shared`); without, those parts drew as white
+squares.
 - v = record `+0x08` × level `+0xC4`. Fireballs fly straight at the
   target (normalised); arrows and bombs are lobbed like the hero's with
   rise = dy + level `+0xC8` × (−2.5 + random 0…5) − 3.5 (arrows,

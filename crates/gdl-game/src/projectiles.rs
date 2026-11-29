@@ -429,6 +429,26 @@ pub(crate) const HERO_TOP: f32 = 4.4;
 /// missile's where it stops) play at this requested volume.
 pub(crate) const LOUD: u8 = 0xE0;
 
+/// A monster's throw: arrows `S_ENEMYARROW`, fireballs `S_ENEMYFIREBALL`
+/// but a demon's (type 2) its realm's fire hole (C, D and F their own, the
+/// rest `S_FIREHOLE`), bombs nothing; at 0x7F (`docs/audio-format.md`).
+fn monster_throw_sound(kind: MissileKind, enemy: i32, realm: char) -> Option<&'static str> {
+    match kind {
+        MissileKind::Arrow => Some("S_ENEMYARROW"),
+        MissileKind::Bomb => None,
+        MissileKind::Fireball if enemy == DEMON => Some(match realm {
+            'C' => "S_FIREHOLEC",
+            'D' => "S_FIREHOLED",
+            'F' => "S_FIREHOLEF",
+            _ => "S_FIREHOLE",
+        }),
+        MissileKind::Fireball => Some("S_ENEMYFIREBALL"),
+    }
+}
+
+const DEMON: i32 = 2;
+const THROW_VOLUME: u8 = 0x7F;
+
 /// A monster's bomb going off (its missile record, `docs/projectiles.md`):
 /// the follow-up effect `0x17` and the hit and wall sound 2.
 const BOMB_BURST_FX: &str = "EXPSMALL";
@@ -909,7 +929,14 @@ fn setup_level(
     for (slot, member) in party.members() {
         let state = &member.state;
         let power = (state.level, &state.bought, state.is_sumner());
-        missiles.0[slot] = hero_missile(&member.choice, power, &mut game, (&mut meshes, &mut materials, &mut images));
+        let mut anims = Vec::new();
+        missiles.0[slot] = hero_missile(&member.choice, power, &mut game, (&mut meshes, &mut materials, &mut images), &mut anims);
+        // The model's running flipbooks (the wizard's skull and sparks),
+        // stepped for the level.
+        let anims = crate::texanim::OwnTexAnims::new(anims);
+        if !anims.is_empty() {
+            commands.spawn((anims, LevelEntity));
+        }
     }
     commands.insert_resource(missiles);
 }
@@ -921,6 +948,7 @@ fn hero_missile(
     (level, bought, sumner): (u32, &crate::player_state::StatBonus, bool),
     game: &mut LoadedGame,
     (meshes, materials, images): (&mut Assets<Mesh>, &mut Assets<LevelMaterial>, &mut Assets<Image>),
+    anims: &mut Vec<crate::texanim::TexAnim>,
 ) -> Option<HeroMissile> {
     let class = character::class_index(&choice.class)?;
     let level = level.max(1);
@@ -940,21 +968,40 @@ fn hero_missile(
     // among its effects (`SFX<colour>`), else `<weapon>_THROW1` of its own.
     let colour: String = choice.variant.chars().take(3).collect::<String>().to_ascii_uppercase();
     let base = &["WAR", "VAL", "WIZ", "ARC", "DWF", "KNI", "SOR", "JES"][missile_class(class)];
+    // Built with its bank's texture modifiers: some parts draw a binding
+    // the bank leaves untextured (`0x100`) and fill from a flipbook whose
+    // frames only `WEAPONS` holds, found by name (the wizard's `WIZ_HEAD_B`
+    // and `PIXIE_B`; without them those parts drew as white squares).
+    let shared = (|| {
+        let model = ModelFile::parse(&game.install.read("WEAPONS/objects.ngc").ok()?).ok()?;
+        Some((model, game.install.read("WEAPONS/textures.ngc").ok()?))
+    })();
     let model = WEAPONS.get(class).and_then(|(weapon, digits)| {
         let digit = digits[(level as usize / 10).min(9)] as char;
         let own = format!("PLAYERS/{}/{}", choice.class, crate::cheats::model_folder(&choice.variant));
         let effects = [format!("PLAYERS/{}/SFX{colour}", choice.class), format!("PLAYERS/{base}/SFX{colour}")];
-        let data = if digit == '0' {
-            load_atree(game, &own, &format!("{weapon}_THROW0"))
+        let found = if digit == '0' {
+            load_atree(game, &own, &format!("{weapon}_THROW0")).map(|d| (d, own.clone()))
         } else {
             let name = format!("{weapon}_THROW{digit}");
-            effects.iter().find_map(|f| load_atree(game, f, &name))
+            effects.iter().find_map(|f| load_atree(game, f, &name).map(|d| (d, f.clone())))
         };
-        let data = data.or_else(|| load_atree(game, &own, &format!("{weapon}_THROW1")));
-        if data.is_none() {
+        let found = found.or_else(|| load_atree(game, &own, &format!("{weapon}_THROW1")).map(|d| (d, own.clone())));
+        if found.is_none() {
             warn!("no thrown-weapon model for {} ({weapon}, {digit})", choice.class);
         }
-        data.map(|d| Arc::new(CharacterModel::build(&d, meshes, materials, images)))
+        found.map(|(d, folder)| {
+            let texmods = game
+                .install
+                .read(&format!("{folder}/ANIM.PS2"))
+                .ok()
+                .and_then(|b| gdl_formats::texmod::TexMod::parse_all(&b).ok())
+                .unwrap_or_default();
+            let shared = shared.as_ref().map(|(m, t)| (m, t.as_slice()));
+            let (model, running) = CharacterModel::build_with_shared(&d, &texmods, shared, meshes, materials, images);
+            anims.extend(running);
+            Arc::new(model)
+        })
     });
     let mut weapon = |name: &str| {
         let model = load_atree(game, "WEAPONS", name)
@@ -1325,6 +1372,7 @@ fn launch_monster(
     mut materials: ResMut<Assets<LevelMaterial>>,
     mut images: ResMut<Assets<Image>>,
     enemies: Res<EnemyScale>,
+    mut sounds: MessageWriter<PlaySoundAt>,
 ) {
     for shot in shots.read() {
         let Some(level) = level.as_deref() else { continue };
@@ -1377,6 +1425,10 @@ fn launch_monster(
             .clone();
         debug!("enemy {} throws a {kind:?}: {damage} damage from {:?}", shot.enemy, launch.start);
         let e = spawn_projectile(&mut commands, model.as_deref(), Owner::Monster(shot.monster), &launch, &t, t.radius, damage, 0, 1.0);
+        // The throw's sound where it starts (none for a bomb).
+        if let Some(name) = monster_throw_sound(kind, shot.enemy, level.realm) {
+            sounds.write(PlaySoundAt::faded(name, launch.start, THROW_VOLUME));
+        }
         // A bomb's slot gives off a red light (`point_lights.rs`).
         if kind == MissileKind::Bomb {
             commands.entity(e).insert(crate::point_lights::GivesLight(crate::point_lights::BOMB_LIGHT));
@@ -1776,6 +1828,15 @@ mod tests {
         // Its axe: 4.
         assert!(touches(Vec3::new(3.0, 2.0, 3.0), 4.0));
         assert!(!touches(Vec3::new(4.0, 2.0, 4.0), 4.0));
+    }
+
+    #[test]
+    fn monsters_throw_with_their_sounds() {
+        assert_eq!(monster_throw_sound(MissileKind::Arrow, 4, 'A'), Some("S_ENEMYARROW"));
+        assert_eq!(monster_throw_sound(MissileKind::Bomb, 4, 'A'), None);
+        assert_eq!(monster_throw_sound(MissileKind::Fireball, 24, 'A'), Some("S_ENEMYFIREBALL"));
+        assert_eq!(monster_throw_sound(MissileKind::Fireball, DEMON, 'D'), Some("S_FIREHOLED"));
+        assert_eq!(monster_throw_sound(MissileKind::Fireball, DEMON, 'B'), Some("S_FIREHOLE"));
     }
 
     #[test]
