@@ -490,6 +490,32 @@ impl CharacterModel {
         (model, anims)
     }
 
+    /// Builds with its bank's texture modifiers as [`Self::build_animated`]
+    /// does, finding flipbook frames the bank only names in `shared` (the
+    /// `WEAPONS` files), as the game finds them by name. A hero's hand glow
+    /// is one: its own binding carries the "untextured" bit (`0x100`), and
+    /// the bank's running flipbook draws `BLU_HANDGLOW00`… from `WEAPONS`.
+    pub fn build_with_shared(
+        data: &CharacterData,
+        texmods: &[gdl_formats::texmod::TexMod],
+        shared: Option<(&ModelFile, &[u8])>,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<LevelMaterial>,
+        images: &mut Assets<Image>,
+    ) -> (Self, Vec<crate::texanim::TexAnim>) {
+        let mut cache = TextureCache::new(&data.model, &data.textures).sharing_materials();
+        let mut model = Self::build_with(data, &mut cache, meshes, materials, images);
+        model.run_texmods(data, texmods, &mut cache, images);
+        let drawn = cache.materials_by_binding();
+        let mut shared = shared.map(|(m, t)| (m, TextureCache::new(m, t)));
+        let frames = |m: &gdl_formats::texmod::TexMod| {
+            let shared = shared.as_mut().map(|(m, c)| (*m, c));
+            crate::texanim::flipbook_images(m, &data.model, &mut cache, shared, images)
+        };
+        let anims = crate::texanim::bank_anims(texmods, &drawn, frames, materials);
+        (model, anims)
+    }
+
     /// Runs the texture modifiers of its actions and kind-3 nodes as it
     /// plays, from `texmods` (the list of the file its atree came from;
     /// built with `cache`).
@@ -529,9 +555,11 @@ impl CharacterModel {
         let mut flipbooks = Vec::new();
         for (i, node) in data.skeleton.nodes.iter().enumerate() {
             // The game hides DUMMY nodes and nodes with the hidden render flag.
-            // The rest draw with their render flags and their own textures,
-            // glows too (the wizard's CFXPGLOW, the ice monsters' XCCFGLOW,
-            // the lich's attack glows). Only a hero's `%sCFGLOW` is singled
+            // The rest draw with their render flags, glows too: the ice
+            // monsters' XCCFGLOW and the lich's attack glows with their own
+            // textures, a hero's hand glow (the wizard's CFXPGLOW) with its
+            // bank's running flipbook ([`Self::build_with_shared`]). A hero's
+            // `%sCFGLOW` is singled
             // out: building the hero finds it by name and ORs 0x800810 into
             // its draw flags, making it additive (`docs/rendering.md`, "Item
             // models"). Its node carries a plain camera-facing 0x04001800,

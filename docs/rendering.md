@@ -447,18 +447,28 @@ setup:
 Items built from an atree draw each node with that node's render flags
 (blending, depth, camera facing), like characters; hidden nodes are left
 out, and a chest's contents node (`NULL1`, [items.md](items.md),
-"Containers"). Glow nodes draw like any other, with their own textures:
-only a hero's `%sCFGLOW` is looked up by name, when the hero is built
-(`FUN_8007ae84`, `FUN_800b8684`), and gets `0x800810` ORed into its draw
-flags (`FUN_800ba658`): additive, where its node's own flags (`0x04001800`)
-are plain camera-facing. Its texture is its own (`JAC_REDCFGLOW` draws
-`RED_HANDGLOW`); the pointer kept at hero `+0x6D8` isn't read again. The
-game names no other glow (`%sCFGLOW` and the menus' `ATT_GLOW` are its
-only GLOW strings), so character models draw their glow nodes too: the
-wizard's `CFXPGLOW`, the ice monsters' `XCCFGLOW`, the gargoyle's `XPGLOW`,
-the lich's `ATK1FX`/`ATK2FX` glows (the rewrite had hidden every
-character node ending in GLOW). The
-rewrite had left out every item node named `…GLOW` too, which hid the red
+"Containers"). Glow nodes draw like any other. The game singles out one
+by name: a hero's `%sCFGLOW`, found when the hero is built (`FUN_8007ae84`,
+`FUN_800b8684`), gets `0x800810` ORed into its draw flags (`FUN_800ba658`):
+additive, where its node's own flags (`0x04001800`) are plain
+camera-facing. `%sCFGLOW` and the menus' `ATT_GLOW` are the game's only
+GLOW strings, so character models draw their glow nodes: the ice
+monsters' `XCCFGLOW`, the gargoyle's `XPGLOW` and the lich's `ATK1FX`/
+`ATK2FX` glows with their own textures (the rewrite had hidden every
+character node ending in GLOW).
+
+**The heroes' hand glows** (the wizard's and sorceress's `CFXPGLOW`, the
+jackal's `CFGLOW`…) draw a binding whose runtime flags carry `0x100`: the
+load (`FUN_800c7510`) leaves it untextured, whatever its offset points at
+(decoded anyway, it's noise). Their picture is the hero bank's running
+flipbook on that binding (`BLU_HANDGLOW`, frames named `BLU_HANDGLOW00`,
+5 × 2 ticks), whose frames only `WEAPONS` holds, found by name.
+`CharacterModel::build_with_shared` builds a hero that way and
+`texanim::OwnTexAnims` steps the flipbook. 432 objects on the disc draw
+such a binding (`notex` example lists them): the heroes' weapon trails
+(`BLUWEAPTEX`), the bombs, the wizard's familiar spit, levelL's torches.
+
+The rewrite had also left out every item node named `…GLOW` too, which hid the red
 gem's glow ring (`GEMREDCFXP_GLOW`, `GLOWRING_RED` with its four-frame
 flipbook) and the green potion's glow (`POT_GREXP_GLOW`): the other gems'
 and potions' glow nodes have names cut short (`CFXP_GLO`, `CFXP_G`…), so

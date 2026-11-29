@@ -17,7 +17,7 @@ pub struct TexAnimPlugin;
 
 impl Plugin for TexAnimPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(FixedUpdate, step_frames).add_systems(Update, scroll);
+        app.add_systems(FixedUpdate, (step_frames, step_own_frames)).add_systems(Update, scroll);
     }
 }
 
@@ -325,11 +325,42 @@ impl LevelTexAnims {
     }
 }
 
+/// A model's own running flipbooks (a hero's bank's: its hand glow), kept
+/// on its root and stepped with the level's, from when it was made.
+#[derive(Component)]
+pub struct OwnTexAnims {
+    anims: Vec<TexAnim>,
+    ticks: u64,
+}
+
+impl OwnTexAnims {
+    /// Only the flipbooks (the others aren't stepped here).
+    pub fn new(anims: Vec<TexAnim>) -> Self {
+        Self { anims: anims.into_iter().filter(|a| matches!(a.texmod.kind, TexModKind::Frames(_))).collect(), ticks: 0 }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.anims.is_empty()
+    }
+}
+
+fn step_own_frames(mut owners: Query<&mut OwnTexAnims>, mut materials: ResMut<Assets<LevelMaterial>>) {
+    for mut own in &mut owners {
+        own.ticks += 1;
+        let ticks = own.ticks;
+        step_flipbooks(&mut own.anims, ticks, &mut materials);
+    }
+}
+
 fn step_frames(anims: Option<ResMut<LevelTexAnims>>, mut materials: ResMut<Assets<LevelMaterial>>) {
     let Some(mut anims) = anims else { return };
     anims.ticks += 1;
     let ticks = anims.ticks;
-    for a in &mut anims.anims {
+    step_flipbooks(&mut anims.anims, ticks, &mut materials);
+}
+
+fn step_flipbooks(anims: &mut [TexAnim], ticks: u64, materials: &mut Assets<LevelMaterial>) {
+    for a in anims {
         if !matches!(a.texmod.kind, TexModKind::Frames(_)) {
             continue;
         }
