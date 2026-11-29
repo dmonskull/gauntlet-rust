@@ -518,7 +518,9 @@ fn start(
     // The level's light lights everything that isn't prelit.
     *scene_light = records.as_ref().map_or_else(SceneLight::default, |(_, light, _, _)| SceneLight::new(light));
     // A dark level (flag 8): the heroes carry lights (`point_lights.rs`).
-    commands.insert_resource(crate::point_lights::DarkLevel(records.as_ref().is_some_and(|r| r.3 & DARK != 0)));
+    // `GDL_DARK=1` makes any level one, to see the lights.
+    let dark = records.as_ref().is_some_and(|r| r.3 & DARK != 0) || std::env::var_os("GDL_DARK").is_some();
+    commands.insert_resource(crate::point_lights::DarkLevel(dark));
     let boss_record = records.as_ref().and_then(|(_, _, b, _)| *b);
     let record = records
         .map(|(c, _, _, _)| c)

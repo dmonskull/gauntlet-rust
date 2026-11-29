@@ -54,7 +54,7 @@ mkdir -p "$CAP/port" "$CAP/logs"
 if (( BUILD )); then cargo build -p gdl-game; fi
 STAMP=$(date +%Y%m%d-%H%M%S)
 LOG=$CAP/logs/${LEVEL}__${HERO}__$STAMP.log
-export RUST_LOG=${RUST_LOG:-warn,gdl_game::mark_spot=info,gdl_game::items=info,gdl_game::hazards=info,gdl_game::projectiles=info,gdl_game::world=info}
+export RUST_LOG=${RUST_LOG:-warn,gdl_game::mark_spot=info,gdl_game::items=info,gdl_game::hazards=info,gdl_game::projectiles=info,gdl_game::world=info,gdl_game::point_lights=info}
 export GDL_SKIP_INTRO=${GDL_SKIP_INTRO:-1}
 if [[ -n $SHOT ]]; then
   export GDL_SHOT_CLOCK=ticks GDL_SHOT_AT=$AT GDL_SHOTS=${BURST%,*} GDL_SHOT_EVERY=${BURST#*,} GDL_SCREENSHOT=$CAP/port/${LEVEL}__${SHOT}.png

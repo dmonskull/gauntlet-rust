@@ -75,7 +75,7 @@ impl Plugin for PointLightsPlugin {
             .add_systems(First, clear)
             .add_systems(
                 PostUpdate,
-                (lights_on_entities, heroes_in_the_dark).after(bevy::transform::TransformSystems::Propagate),
+                (lights_on_entities, heroes_in_the_dark, report).chain().after(bevy::transform::TransformSystems::Propagate),
             );
         if let Some(mut buffers) = app.world_mut().get_resource_mut::<Assets<ShaderStorageBuffer>>() {
             let mut buffer = ShaderStorageBuffer::with_size(FLOATS * 4, RenderAssetUsages::RENDER_WORLD);
@@ -198,8 +198,32 @@ fn heroes_in_the_dark(
     }
 }
 
-fn upload(lights: Res<PointLights>, buffers: Res<RenderAssets<GpuShaderStorageBuffer>>, queue: Res<RenderQueue>) {
-    let Some(buffer) = buffers.get(&POINT_LIGHTS) else { return };
+/// Logs the count whenever it changes (`RUST_LOG=gdl_game::point_lights=info`).
+fn report(lights: Res<PointLights>, mut last: Local<usize>) {
+    let n = lights.lights.len();
+    if n != *last {
+        *last = n;
+        let first = lights.lights.first().map(|(at, l)| (*at, l.colour, l.range));
+        info!("point lights: {n} (first {first:?})");
+    }
+}
+
+fn upload(
+    lights: Res<PointLights>,
+    buffers: Res<RenderAssets<GpuShaderStorageBuffer>>,
+    queue: Res<RenderQueue>,
+    mut seen: Local<Option<bool>>,
+) {
+    let found = buffers.get(&POINT_LIGHTS);
+    if *seen != Some(found.is_some()) {
+        *seen = Some(found.is_some());
+        if found.is_some() {
+            info!("point lights: the buffer is on the GPU");
+        } else {
+            warn!("point lights: the buffer isn't on the GPU (yet)");
+        }
+    }
+    let Some(buffer) = found else { return };
     let bytes: Vec<u8> = lights.packed().iter().flat_map(|f| f.to_le_bytes()).collect();
     queue.write_buffer(&buffer.buffer, 0, &bytes);
 }
