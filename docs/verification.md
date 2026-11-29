@@ -31,6 +31,7 @@ blank means not checked yet.
 | row | spawns | renders | interacts | damage/effects | despawns | verified | note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | CHERRY | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-11-27 (Mark, Rev 0) | early forest, Valkyrie |
+| Monster bomb (`<type>_BOMB`, GDL_THROWER 0x11) | ✓ | ✓ fuse runs | ✓ | ✓ EXPSMALL, S_LOBBER_BOMB, red point light | ✓ | 2026-11-29 (Mark, by eye from memory; Dolphin side-by-side to do) | `207b83b` |
 | BANANNA (open ground) | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-11-27 (Mark) | |
 | BANANNA dropped by a general by a monster portal | ✓ | ✓ | fix in (`d7a7aaa`): lands on the floor below as the game's does | | | | Part C 2: Mark, 2026-11-28 — never happens in the original (beaten at level 99); the port left the item at the general's height. Re-check on levelG1 when next played there |
 | General holds and drops the item on its spot | ✓ | ✓ | ✓ | | ✓ | 2026-11-28 (port log) | levelG1 #239: held on waking, dropped where he died; the toss still a stand-in |

@@ -54,3 +54,4 @@ forest realm's zero tuning scales; `hazards.rs`: the random generator
 | --- | --- | --- |
 | 2026-11-28 | fire spout flames (item particle systems; drawn last) | Dolphin, levelB2 spout 54 |
 | 2026-11-28 | a critter's dropped item lands on the floor below | port log; Dolphin to do |
+| 2026-11-29 | point lights; monster bombs' fuse, EXPSMALL and sound | GDL_DARK floor tint; Mark by eye; Dolphin to do |
