@@ -359,7 +359,9 @@ fn arm_speeches(
         && party.states().all(|(_, s)| {
             s.quest.finished.iter().enumerate().all(|(realm, &levels)| realm == TOWER_REALM as usize || levels == 0)
         });
-    if first && fresh {
+    // `GDL_NO_SCENES=1` (testing: side-by-side shots): no welcome.
+    let no_scenes = std::env::var("GDL_NO_SCENES").is_ok_and(|v| v == "1");
+    if first && fresh && !no_scenes {
         speeches.pending.push(WELCOME);
     }
     if finished.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(SKORNE_LAIR)) {
