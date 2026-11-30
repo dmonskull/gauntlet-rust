@@ -23,7 +23,7 @@ stand-in, not traced, unconfirmed or not ported (68), plus the gaps in
 | 7 | character select | — | all classes | **done 2026-11-28**: the controller's mapping (Mark checked select and the Tower's change) |
 | 8 | `texanim.rs` | an action's texture wipes didn't run | the strip slides along the object (`FUN_80018cb4` → `FUN_800ba4ac`) | **ported 2026-11-28** (`texanim::wipe_span`, the material's `wipe`, `level.wgsl`). On the disc they're on node modifiers of boss attack effects only: the lich's (every `ATK*FX`, `TAUNTFX`), the wraith's, the djinn's, the P-boss's `ATCK06FX`/`ATCK12FX`. Check on levelG5 |
 | 9 | `items.rs` doors and chests opening | step through their actions | a timer between them | to read |
-| 10 | `particles.rs` | approximate particle maths (fire spouts matched by eye) | the game's particle routine | to read |
+| 10 | `particles.rs` | approximate particle maths (fire spouts matched by eye) | the library's (`FUN_800cbf44`, `FUN_800cea50`, `FUN_800cd7d4`, `FUN_800cd324`, `FUN_800ccbec`) | **ported 2026-11-29** (`docs/rendering.md`, "The particle maths"): fixed two lives, two-ramp keys, rise ×2, centred start box, even cone. Left: the spouts' on/off timing against Dolphin |
 | 11 | `projectiles.rs` critter missiles | fly 3 s | the effect record's life | to read |
 | 12 | `frontend.rs` dying time | the DEATH action, capped | the game's own counter | to read |
 | 13 | the levelA1 drawbridge cut | the camera goes through the wall (Mark, 2026-11-28) | — | to look at |

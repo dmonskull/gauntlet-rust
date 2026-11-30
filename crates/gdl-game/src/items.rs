@@ -531,6 +531,10 @@ struct Item {
     /// and walking into it wakes the critter (the touch handler's placed
     /// monster case).
     statue: bool,
+    /// A generator broken to strength 0 (its strength byte `+0xE2`): its
+    /// wreck stays but is walked through (the touch handler blocks a
+    /// generator only while `+0xE2` ≠ 0, `docs/items.md`).
+    spent: bool,
     atree: Option<Arc<Atree>>,
     model: Option<Entity>,
     /// A container's contents, resolved.
@@ -1126,6 +1130,14 @@ impl LevelItems {
         Some(stage)
     }
 
+    /// Generator `placement` is broken to strength 0: its wreck stays, and
+    /// is walked through from now on.
+    pub fn spend_generator(&mut self, placement: usize) {
+        if let Some(i) = self.find_mut(placement) {
+            i.spent = true;
+        }
+    }
+
     /// Frees the item at once, model and all (the game's `+0xC4 = 0xFFFF`),
     /// and what it holds hanging in it.
     pub fn free(&mut self, placement: usize, commands: &mut Commands) {
@@ -1246,6 +1258,7 @@ impl LevelItems {
             gone: false,
             held: false,
             statue: false,
+            spent: false,
             atree: None,
             model: None,
             contents: None,
@@ -1507,6 +1520,7 @@ pub(crate) fn build_items(
             gone: false,
             held: false,
             statue: false,
+            spent: false,
             atree: None,
             model: None,
             contents,
@@ -1670,8 +1684,8 @@ fn drive_item_emitters(
         if out && !item_emitter.was_on {
             let p = emitter.params();
             debug!(
-                "item {} flame on at {:.2} along {:.2}: speed {} life {:?} rise {} spread {:.3} rate {} sizes {:?} additive {}",
-                item_emitter.placement, bone.translation(), direction, p.speed, p.life, p.rise, p.spread, p.rate, p.sizes, p.additive
+                "item {} flame on at {:.2} along {:.2}: speed {} life {:?} rise {} spread {:.3} rates {:?} sizes {:?} additive {}",
+                item_emitter.placement, bone.translation(), direction, p.speed, p.life, p.rise, p.spread, p.rates, p.sizes, p.additive
             );
             item_emitter.most = 0;
             item_emitter.peak = 0.0;
@@ -2297,7 +2311,8 @@ fn blocks(item: &Item) -> bool {
     }
     match item.class() {
         ItemClass::Container => !(item.state == 2 && item.holds.is_some()),
-        ItemClass::Door | ItemClass::Generator | ItemClass::EnemyInfo => true,
+        ItemClass::Generator => !item.spent,
+        ItemClass::Door | ItemClass::EnemyInfo => true,
         ItemClass::Obstacle => match item.ty.subtype {
             ROCK_FALL | LEAF_FALL | ROCK_SINK | DEBRIS | SHOT_FALL => false,
             SAFE_ROCK => item.stage > 0,
@@ -2417,6 +2432,8 @@ fn touch(
                 Touch::Block
             }
         }
+        // Only while it has strength (`+0xE2`): a wreck is walked through.
+        ItemClass::Generator if item.spent => Touch::Pass,
         ItemClass::Generator => Touch::Block,
         ItemClass::Obstacle => match item.ty.subtype {
             // A rock fall, sinking rock or falling leaves is set off (with
@@ -3818,6 +3835,12 @@ mod tests {
         items.add(boxed(ItemClass::Generator), [0.0; 3], identity, None, 0);
         assert!(stopped(&items, 4, -3.0, -1.2, Some(4)));
         assert!(!stopped(&items, 4, -3.0, -1.2, None), "a broken generator's wreck");
+        // A hero is stopped by it while it has strength, and walks
+        // through its wreck (the touch handler's `+0xE2` test).
+        let p = items.items[0].placement;
+        assert!(items.in_way().contains(&p));
+        items.spend_generator(p);
+        assert!(!items.in_way().contains(&p), "a broken generator's wreck is walked through");
 
         let mut items = LevelItems::default();
         items.add(boxed(ItemClass::Powerup), [0.0; 3], identity, None, 0);

@@ -459,14 +459,14 @@ and what `FUN_800ceeb8` makes of them:
 | 1 (`+4` i16, `+6` byte) | 1 | built-in preset first (`0x80127fc4`, ids 0–7); the letter `PSYS<letter>` names |
 | 2, 3 | — | flag values and mask: `0x80` → instance `0x800000` (additive), `0x100` → `0x40000000`, `0x200` → `0x800`, `0x400` → `0x40`, `0x800` → `0x80`; `1/2/4/0x20/0x40` → emitter flags |
 | 5, 6, 7 | 2, 4, 8 | emitter counts (`+0x2E`: ring size, `+0x30`, `+0x32`) |
-| 8, 9 | `0x10` | the two emitting phases' lengths, s (× 30 → frames; 999 on every record) |
-| 10, 11 | `0x20` | particle life: shortest, plus a random extra, s |
+| 8, 9 | `0x10` | the two emitting phases' lengths, s (× 30 → frames, the first at least 1; negative: repeats for good; 999 on the built-in presets, which most records keep; levelB1's water drops 1 and 1) |
+| 10, 11 | `0x20` | the two lives every particle lives in turn, s (× 30 → bytes of frames) |
 | 14 | `0x40` | spray cone, degrees (half-angle π·v/360; ≥ 359 all round) |
 | 15 | `0x8000` | `+0x5C` |
 | 0x10–0x17 | `0x4000` | texture name (in the level's `objects.ngc`, or `WEAPONS`) |
 | 0x18–0x1A | `0x80` | direction (default up) |
-| 0x1B–0x1D | `0x100` | start box half-size |
-| 0x1E–0x21 | `0x200` | emission rates, particles/s: phase A start and slope, phase B start and slope (`+0xD0..DC`) |
+| 0x1B–0x1D | `0x100` | start box size (particles start within ± half of it, in the emitter's frame) |
+| 0x1E–0x21 | `0x200` | emission rates, particles/s: phase A's start and end, phase B's start and end (`+0xD0..DC`; `FUN_800cea50` turns them into ramps over the phases) |
 | 0x22 | `0x400` | rate jitter, % |
 | 0x23 | `0x800` | buoyancy: × −32/900 per frame² (negative rises) |
 | 0x24 | `0x1000` | `+0x9C` (× −1; not identified) |
@@ -479,15 +479,13 @@ The library (`FUN_800cbf44`, per emitter per frame) keeps particles in
 packed rings filled through emitter callbacks and states 0 (delay) → 2/3
 (phase A: rate `+0xD0` + `+0xD4`·t) → 4/5 (phase B) → 6 (done) → 8
 (freed); `particles.rs` simulates each particle directly from the record
-instead (stand-in), with the phases taken as always on for the world's
-systems; an effect's emit for its record's first time and are gone after
-its second, but never outlast the effect (records without times of their
-own, like `POWERUPS`' `GETGEM*` sparkles, would otherwise run 999 s: the
-emitters belong to the effect's model, which its slot frees at its end;
-whether the last particles finish or vanish then isn't traced — they
-finish). Unconfirmed: whether
-the library counts frames or video fields (twice as many: brighter, busier
-torches). `GDL_PARTICLE_TEST=<letter>` with `GDL_LOOK_AT="0,0.5,-6,10"`
+instead (stand-in), the world's systems at their first rate for good; an
+effect's emits through its two phases ("The particle maths" below) but
+never outlasts the effect (records without times of their own, like
+`POWERUPS`' `GETGEM*` sparkles, would otherwise run 999 s: the emitters
+belong to the effect's model, which its slot frees at its end; whether
+the last particles finish or vanish then isn't traced — they finish). The
+library counts 30 Hz frames, not video fields (below). `GDL_PARTICLE_TEST=<letter>` with `GDL_LOOK_AT="0,0.5,-6,10"`
 on levelA1 shows one record's system in the open. What's known of the
 setup:
 
@@ -512,6 +510,53 @@ setup:
 - `"TOO MANY PSYS OBJECTS"`, `"PSYS requires too many bits"` and
   `"Setting PSYS attribute after draw"` mark the library's other entry
   points (`0x800cc…`–`0x800d1…`).
+
+### The particle maths
+
+Read from the library (Rev 0) on 2026-11-29:
+
+- **Clock.** Ages count whole frames, 30 a second: the counter
+  `DAT_80127eec` steps by the frame time over 10,000,000, and the frame
+  timer puts 10,000,000 on two video fields (`r13-0x7590`). Rates and speeds are taken per frame (× 1/30, `r2-0x4540`).
+- **Lives.** Words 10 and 11 are two lives, not a shortest and a random
+  extra: × 30 into bytes `+0x60` (at least 1) and `+0x61`, and every
+  particle lives both (the ring frees a particle at `+0x60 + +0x61`).
+- **Keys.** Each channel's four keys (colours `+0xE0..0x11C`, size `+0x120`,
+  × 450 in, ÷ 450 out) become two ramps (`FUN_800cea50`): key 1 to key 2
+  over the first life, key 3 to key 4 over the second.
+- **Position** (`LAB_800cd074`–`800cd150`, by the system's flags):
+  start + age × speed × direction, plus buoyancy × −32/900 × age² on Y
+  (age², not half of it: an acceleration of −64 × buoyancy units/s²).
+- **Direction** (`FUN_800cd7d4`): turned off the record's direction by
+  random × the half-angle (even in angle, not in area), round it at any
+  angle; under 1° straight, 359° and up all round.
+- **Start** (`FUN_800cd324`): the box's size × (random − ½) on each axis,
+  so the record's box is a full size, centred.
+- **Draw** (`FUN_800ccbec`): a camera-facing square, size key × the
+  instance's scale on a side, in the key's colour and alpha (alpha's low
+  bit dropped); squares under a pixel across are skipped, 2048 a frame at
+  most.
+
+- **Rates** (`FUN_800cbf44`, `FUN_800cea50`): the rate runs from the first
+  to the second over phase A, from the third to the fourth over phase B,
+  then the emitter stops (state 6) and is freed when its last particle
+  dies. × (1 + jitter × (2·random − 1)) each frame.
+- **Which direction** (`FUN_800cdfdc`): spread 0 → every particle the
+  same direction (`FUN_800cdcb0`); −1 (under 0°, or 359° and up) → a
+  random point of the cube ±0.1 made unit length (`FUN_800cda10`), at the
+  speed; else the cone. The cone's two sides (`FUN_800cdcf0`) are built
+  from the frame's velocity without being made unit length: for a spray
+  along Y they're (vy, −vx, 0) and (vz·vx, vz·vy, −(vy² + vx²)), so the
+  second is |v| per frame times the first. A fire spout at 15 units/s
+  (0.5 a frame) sprays half as wide along Z as along X.
+- **Built-in presets** (`0x80127fc4`, 8 × `0x138`, read from Rev 0's
+  data): `particles.rs`'s `PRESETS` match them value for value; their four
+  rates are equal and their times 999 s.
+
+`particles.rs` follows these, still simulating each particle directly
+instead of the library's shared tables of start points and directions;
+the world's systems give off their first rate for good (their phases are
+999 s), and the start box is laid along the world's axes.
 
 ## Item models
 

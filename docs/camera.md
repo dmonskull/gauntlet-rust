@@ -61,6 +61,14 @@ Field of view (`+0x10C`, `r2-0x6234`) is 60°, horizontal at 4:3
 (`FUN_800bbe60` converts with 0.75 × height scale): 46.8° vertical. We keep
 the vertical angle, so widescreen shows more at the sides.
 
+Checked against Dolphin on 2026-11-29 (`gdl-warp compare`, levelB1, three
+pairs, ~400 matched points each): across the middle the port shows the
+same width as Rev 0 (within 1.3%), plus the extra at the sides. Top to
+bottom Dolphin's picture is 7% taller (y scale 0.933 = 448 / 480): the game
+draws 640 × 448 (`r13-0x7bfc`/`-0x7bf4`) and Dolphin stretches it to a 4:3
+screen. Mark chose true shapes: the port keeps the game's angles on square
+pixels and doesn't copy the stretch.
+
 Player movement is relative to the camera's yaw (stick up = the way the
 camera faces; [player-movement.md](player-movement.md)).
 
