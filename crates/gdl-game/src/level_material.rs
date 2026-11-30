@@ -84,7 +84,9 @@ pub struct LevelMaterial {
     /// x: how much nearer the camera the depth test takes it, in our depth
     /// buffer's units (an effect's depth bias, [`LevelMaterial::set_depth_bias`]);
     /// y: environment-mapped ([`LevelMaterial::env_mapped`]);
-    /// z: a model's prelit vertex colours ([`LevelMaterial::prelit`]).
+    /// z: a model's prelit vertex colours ([`LevelMaterial::prelit`]);
+    /// w: software lighting with the light's real direction (the
+    /// `lighting` fix, [`crate::fixes`]; off: the game's transposed light).
     #[uniform(8)]
     pub depth_offset: Vec4,
     /// An action's texture wipe (`docs/rendering.md`, "UV Scale Add"):
@@ -149,7 +151,7 @@ impl LevelMaterial {
             // z: additive (the shader premultiplies and leaves the
             // destination's alpha alone, which Bevy's `Add` expects).
             uv_offset: Vec4::new(0.0, 0.0, if alpha_mode == AlphaMode::Add { 1.0 } else { 0.0 }, 0.0),
-            depth_offset: Vec4::ZERO,
+            depth_offset: Vec4::new(0.0, 0.0, 0.0, if crate::fixes::on(crate::fixes::LIGHTING) { 1.0 } else { 0.0 }),
             wipe: NO_WIPE,
             point_lights: crate::point_lights::POINT_LIGHTS,
             alpha_mode,

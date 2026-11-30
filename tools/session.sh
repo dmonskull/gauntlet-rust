@@ -20,6 +20,8 @@
 #   --immortal      the hero can't die
 #   --character N   play the port's saved character N (characters.ron;
 #                   tools/gdl-save to-rust copies one in from Dolphin's .gci)
+#   --fix NAME      turn on a fix for the original game's own bugs (docs/fixes.md;
+#                   "all" for every one); repeat for several
 #   --no-scenes     no opening shot, no tower welcome or wizard scenes: the camera
 #                   on the hero from the start (side-by-side shots)
 #   --no-build      skip cargo build
@@ -50,6 +52,7 @@ while [[ $# -gt 0 ]]; do
     --immortal) export GDL_IMMORTAL=1; shift ;;
     --character) export GDL_CHARACTER=$2; shift 2 ;;
     --no-scenes) export GDL_NO_SCENES=1; shift ;;
+    --fix) export GDL_FIXES=${GDL_FIXES:+$GDL_FIXES,}$2; shift 2 ;;
     --no-build) BUILD=0; shift ;;
     --menus) MENUS=1; shift ;;
     *) echo "unknown option $1"; exit 1 ;;

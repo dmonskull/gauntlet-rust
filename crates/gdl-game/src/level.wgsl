@@ -32,7 +32,7 @@
 // x: depth-test this much nearer the camera (an effect's depth bias);
 // y: environment-mapped (render flag 0x8000): the texture's coordinates
 // come from the normals, as the chrome's do; z: a model's prelit vertex
-// colours (they count half)
+// colours (they count half); w: the `lighting` fix
 @group(#{MATERIAL_BIND_GROUP}) @binding(8) var<uniform> depth_offset: vec4<f32>;
 // An action's texture wipe: (u * x + y, v * z + w); (1, 0, 1, 0) for none
 @group(#{MATERIAL_BIND_GROUP}) @binding(9) var<uniform> wipe: vec4<f32>;
@@ -124,10 +124,13 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         // its light matrix with the light's direction down the first
         // column but takes the first row as the direction, so d is only the
         // light's X times the normal's (docs/rendering.md, "Lighting"):
-        // nearly flat. Normal-less geometry (blob shadows) gets ambient only.
+        // nearly flat. The `lighting` fix (depth_offset.w) takes the real
+        // N.L instead. Normal-less geometry (blob shadows) gets ambient only.
         let n = in.world_normal;
         let len = length(n);
-        let d = select(0.0, max(light_dir.x * n.x / max(len, 1e-6), 0.0), len > 1e-4);
+        let unit = n / max(len, 1e-6);
+        let along = select(light_dir.x * unit.x, dot(unit, light_dir.xyz), depth_offset.w > 0.5);
+        let d = select(0.0, max(along, 0.0), len > 1e-4);
         let base = light_color.a * (vec3(light_dir.w) + d * light_color.rgb);
         ras = vec4(clamp(base + point_light(in.world_position.xyz, n), vec3(0.0), vec3(1.0)), in.color.a);
     } else {

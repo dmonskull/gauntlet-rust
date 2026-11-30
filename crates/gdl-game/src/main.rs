@@ -26,6 +26,7 @@ mod fake_pad;
 mod familiars;
 mod flash;
 mod first_person;
+mod fixes;
 mod font;
 mod footsteps;
 mod frame_rate;
