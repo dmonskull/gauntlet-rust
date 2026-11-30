@@ -203,7 +203,8 @@ pub(crate) fn apply_hits(
                 if g.hit_points <= 0.0 {
                     // Strength 0: the game swaps in its broken model
                     // (`GEN_<code>0`) where it has one — the wreck stays,
-                    // still in the way, but makes nothing and takes no
+                    // walked through (the touch handler blocks only while
+                    // the strength byte is set), makes nothing and takes no
                     // more blows — and frees the item where it hasn't.
                     let mut wrecked = false;
                     for (e, model, looks, children) in &models {
@@ -219,8 +220,12 @@ pub(crate) fn apply_hits(
                         }
                     }
                     commands.entity(hit.target).try_despawn();
-                    if !wrecked && let Some(items) = items.as_deref_mut() {
-                        items.free(g.placement, &mut commands);
+                    if let Some(items) = items.as_deref_mut() {
+                        if wrecked {
+                            items.spend_generator(g.placement);
+                        } else {
+                            items.free(g.placement, &mut commands);
+                        }
                     }
                     if by_hero && let Some(state) = state.as_mut() {
                         state.generators += 1;
