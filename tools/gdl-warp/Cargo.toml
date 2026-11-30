@@ -1,0 +1,13 @@
+[package]
+name = "gdl-warp"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Warp the hero to the same spot in Dolphin (Gauntlet Dark Legacy) and in gauntlet-rust, to compare them"
+
+# Standalone: no Bevy, never touches the game's workspace or Cargo.lock.
+[workspace]
+
+[dependencies]
+libc = "0.2"
