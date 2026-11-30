@@ -18,6 +18,9 @@
 #   --burst N,K     with --shot: N shots K ticks apart (NAME.png, NAME_1.png…),
 #                   to catch a cycle such as a fire spout's jet
 #   --immortal      the hero can't die
+#   --character N   play the port's saved character N (characters.ron;
+#                   tools/gdl-save to-rust copies one in from Dolphin's .gci)
+#   --no-scenes     no tower wizard scenes (side-by-side shots of the hub)
 #   --no-build      skip cargo build
 #   --menus         start at the title screen instead (character select,
 #                   Tower; the brief's Part C 5 test)
@@ -44,6 +47,8 @@ while [[ $# -gt 0 ]]; do
     --at) AT=$2; shift 2 ;;
     --burst) BURST=$2; shift 2 ;;
     --immortal) export GDL_IMMORTAL=1; shift ;;
+    --character) export GDL_CHARACTER=$2; shift 2 ;;
+    --no-scenes) export GDL_NO_SCENES=1; shift ;;
     --no-build) BUILD=0; shift ;;
     --menus) MENUS=1; shift ;;
     *) echo "unknown option $1"; exit 1 ;;

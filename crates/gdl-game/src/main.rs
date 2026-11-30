@@ -215,7 +215,23 @@ fn main() {
                 },
             };
             let devices = party::Devices { keyboard: true, ..default() };
-            party.join(0, player_state::new_member(&mut game.install, choice, name, None, devices));
+            // `GDL_CHARACTER=NAME` (testing): a saved character, as Load
+            // brings it back (its class, colour and record).
+            let saved = std::env::var("GDL_CHARACTER").ok().and_then(|wanted| {
+                let found = saves::Saves::read().file.characters.into_iter().find(|c| c.name.eq_ignore_ascii_case(&wanted));
+                if found.is_none() {
+                    eprintln!("warning: no saved character {wanted} in {}", saves::path().display());
+                }
+                found
+            });
+            let member = match &saved {
+                Some(c) => {
+                    let choice = player::PlayerChoice { class: c.class.clone(), variant: c.variant.clone() };
+                    player_state::new_member(&mut game.install, choice, &c.name, Some(c), devices)
+                }
+                None => player_state::new_member(&mut game.install, choice, name, None, devices),
+            };
+            party.join(0, member);
         }
         app.insert_resource(game)
             .insert_resource(party)
