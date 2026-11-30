@@ -120,11 +120,14 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 #ifdef VERTEX_COLORS
     if (params.w > 0.5) {
         // The game's software lighting for unlit vertices: object colour x
-        // (ambient + N.L x light colour), clamped to a byte.
-        // Normal-less geometry (blob shadows) gets ambient only.
+        // (ambient + d x light colour), clamped to a byte. The game builds
+        // its light matrix with the light's direction down the first
+        // column but takes the first row as the direction, so d is only the
+        // light's X times the normal's (docs/rendering.md, "Lighting"):
+        // nearly flat. Normal-less geometry (blob shadows) gets ambient only.
         let n = in.world_normal;
         let len = length(n);
-        let d = select(0.0, max(dot(n / max(len, 1e-6), light_dir.xyz), 0.0), len > 1e-4);
+        let d = select(0.0, max(light_dir.x * n.x / max(len, 1e-6), 0.0), len > 1e-4);
         let base = light_color.a * (vec3(light_dir.w) + d * light_color.rgb);
         ras = vec4(clamp(base + point_light(in.world_position.xyz, n), vec3(0.0), vec3(1.0)), in.color.a);
     } else {

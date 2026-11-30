@@ -130,8 +130,22 @@ are supported (`+0x9C` count, `+0xBC` array of the lighting environment);
 the levels use one. Prelit vertices are multiplied by the instance colour
 instead, and the point lights are added to them too (see "Prelit colours").
 
-We light per pixel in `level.wgsl` with the same formula (`SceneLight`,
-set from the level's record when it loads).
+**The light matrix is used transposed.** `FUN_800ad810` writes up to three
+lights' directions down the *columns* of a matrix (`0x802ce818`), and the
+vertex routine takes `N · L` as the first *row* of that matrix (times the
+model matrix, `0x802cc0d8`) dotted with the normal (`FUN_800ae000`). With
+one light the first row is (L.x, 0, 0), so the directional term is
+L.x × the normal's X, at most 0.156 for the levels' (−1, −6, 2) light:
+software-lit things are ambient and almost nothing else. Read live from
+Rev 0 in Dolphin (`gdl-warp peek`, levelB1, 2026-11-30): light matrix rows
+(0.156, 0, 0), (0.937, 0, 0), (−0.312, 0, 0); colour 1, 1, 1; ambient 0.8;
+the concatenated matrix's first row 0.156 × the model's. It's why the lava
+vents (one up-facing square) came out 1.8× too bright when the port lit
+them with the full `N · L`: up-facing faces get none of it in the game.
+
+We light per pixel in `level.wgsl` with the game's formula, transposed
+matrix included (`SceneLight`, set from the level's record when it
+loads).
 
 ## Prelit colours
 
