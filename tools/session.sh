@@ -20,7 +20,8 @@
 #   --immortal      the hero can't die
 #   --character N   play the port's saved character N (characters.ron;
 #                   tools/gdl-save to-rust copies one in from Dolphin's .gci)
-#   --no-scenes     no tower wizard scenes (side-by-side shots of the hub)
+#   --no-scenes     no opening shot and no tower wizard scenes: the camera
+#                   on the hero from the start (side-by-side shots)
 #   --no-build      skip cargo build
 #   --menus         start at the title screen instead (character select,
 #                   Tower; the brief's Part C 5 test)

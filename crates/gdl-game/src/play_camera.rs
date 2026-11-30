@@ -545,7 +545,14 @@ fn start(
     let boss = boss_record.filter(|_| has_boss).map(BossCam::new);
     let start_point = starting_locator(&population.population, population.entry)
         .map(|l| CameraPoint { position: l.position, yaw: l.rotation[1], pitch: l.rotation[0], param: l.param });
-    let intro = if boss.is_some() || resumed.is_some() { None } else { intro_shot(&population.population, population.entry, feet) };
+    // `GDL_NO_SCENES=1` (testing: side-by-side shots) skips the opening
+    // shot too, so the camera is on the heroes from the start.
+    let no_scenes = std::env::var("GDL_NO_SCENES").is_ok_and(|v| v == "1");
+    let intro = if boss.is_some() || resumed.is_some() || no_scenes {
+        None
+    } else {
+        intro_shot(&population.population, population.entry, feet)
+    };
     let previous = intro.map_or((rig.eye(), rig.target), |i| (i.eye, i.target));
     // Online each hero's own camera comes with the host's choice (`tick`).
     let own = std::array::from_fn(|_| None);
