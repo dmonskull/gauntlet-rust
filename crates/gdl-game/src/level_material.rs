@@ -83,7 +83,8 @@ pub struct LevelMaterial {
     pub uv_offset: Vec4,
     /// x: how much nearer the camera the depth test takes it, in our depth
     /// buffer's units (an effect's depth bias, [`LevelMaterial::set_depth_bias`]);
-    /// y: environment-mapped ([`LevelMaterial::env_mapped`]).
+    /// y: environment-mapped ([`LevelMaterial::env_mapped`]);
+    /// z: a model's prelit vertex colours ([`LevelMaterial::prelit`]).
     #[uniform(8)]
     pub depth_offset: Vec4,
     /// An action's texture wipe (`docs/rendering.md`, "UV Scale Add"):
@@ -190,6 +191,14 @@ impl LevelMaterial {
     /// `docs/rendering.md`, "Environment maps").
     pub fn env_mapped(mut self, on: bool) -> Self {
         self.depth_offset.y = if on { 1.0 } else { 0.0 };
+        self
+    }
+
+    /// The vertex colours are a model's prelit colours, which the game
+    /// draws at half (`docs/rendering.md`, "Prelit colours"); a
+    /// particle's vertex colour is a plain tint and stays whole.
+    pub fn prelit(mut self, on: bool) -> Self {
+        self.depth_offset.z = if on { 1.0 } else { 0.0 };
         self
     }
 

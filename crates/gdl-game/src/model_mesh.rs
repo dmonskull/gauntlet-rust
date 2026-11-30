@@ -205,7 +205,8 @@ pub fn build_flagged(
                     LevelMaterial::new(diffuse_image, lightmap_image, alpha_mode)
                         .with_depth(state.depth_test, state.depth_write)
                         .dynamic(lit)
-                        .env_mapped(state.env),
+                        .env_mapped(state.env)
+                        .prelit(true),
                 );
                 if let Some(m) = cache.shared.as_mut() {
                     m.insert(key, made.clone());

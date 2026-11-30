@@ -128,10 +128,28 @@ direction `+0xF0`, colour `+0xFC`, intensity `+0x108` — ambient 0.8 and a
 white light along (−1, −6, 2) in every level except B6. Up to three lights
 are supported (`+0x9C` count, `+0xBC` array of the lighting environment);
 the levels use one. Prelit vertices are multiplied by the instance colour
-instead, and the point lights are added to them too.
+instead, and the point lights are added to them too (see "Prelit colours").
 
 We light per pixel in `level.wgsl` with the same formula (`SceneLight`,
 set from the level's record when it loads).
+
+## Prelit colours
+
+Level geometry and most objects carry their lighting baked into their
+vertex colours. In `FUN_800c48c0`'s prelit path each vertex colour is
+multiplied by the render context's colour (`ctx+0x10`, set to 128 × the
+instance's scale by `FUN_800c67a0`) and shifted down by 8: 128 / 256, so
+the disc's vertex colours count half before the TEV's ×2 stage (the same
+×2 the software-lit path's 0x80 = 1.0 is built for).
+
+Measured before the change, the port against Rev 0 in Dolphin on the same
+view (`tools/gdl-warp compare`, raw captures, no colour correction): the
+hub floor 17,12,9 vs 36,24,17 (≈0.5); levelG1 hedges 0.45–0.47, path 0.53,
+stones 0.48, grass 0.57.
+
+We scale prelit vertex colours by 0.5 in `level.wgsl` (`PRELIT_SCALE`),
+only on model meshes (`LevelMaterial::prelit`); a particle's vertex colour
+is its tint and stays whole. Point lights are added after the halving.
 
 ## Point lights
 

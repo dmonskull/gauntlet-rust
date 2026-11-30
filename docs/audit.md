@@ -27,6 +27,7 @@ stand-in, not traced, unconfirmed or not ported (68), plus the gaps in
 | 11 | `projectiles.rs` critter missiles | fly 3 s | the effect record's life | to read |
 | 12 | `frontend.rs` dying time | the DEATH action, capped | the game's own counter | to read |
 | 13 | the levelA1 drawbridge cut | the camera goes through the wall (Mark, 2026-11-28) | — | to look at |
+| 14 | `level.wgsl` prelit vertex colours | drawn whole: the hub and levelG1 about twice as bright as Dolphin | × the render context's 128, over 256 (`FUN_800c48c0`, `FUN_800c67a0`) | **halved 2026-11-29** (`docs/rendering.md`, "Prelit colours"); recheck the hub and levelG1 with `gdl-warp compare`, and the hub dais glow |
 
 ## 2. Rarely seen
 

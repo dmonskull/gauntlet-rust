@@ -31,7 +31,8 @@
 @group(#{MATERIAL_BIND_GROUP}) @binding(7) var<uniform> uv_offset: vec4<f32>;
 // x: depth-test this much nearer the camera (an effect's depth bias);
 // y: environment-mapped (render flag 0x8000): the texture's coordinates
-// come from the normals, as the chrome's do
+// come from the normals, as the chrome's do; z: a model's prelit vertex
+// colours (they count half)
 @group(#{MATERIAL_BIND_GROUP}) @binding(8) var<uniform> depth_offset: vec4<f32>;
 // An action's texture wipe: (u * x + y, v * z + w); (1, 0, 1, 0) for none
 @group(#{MATERIAL_BIND_GROUP}) @binding(9) var<uniform> wipe: vec4<f32>;
@@ -69,6 +70,10 @@ fn point_light(world: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
 // the object's texture (override −2); bit 26 skips the lightmap stage
 // (render flag 0x4000).
 const TAG_OVER: u32 = 0x1000000u;
+// A model's prelit vertex colours count half (docs/rendering.md, "Prelit
+// colours"); set by depth_offset.z (LevelMaterial::prelit), not on
+// particles and other meshes whose vertex colour is a plain tint.
+const PRELIT_SCALE: f32 = 0.5;
 const TAG_REPLACE: u32 = 0x2000000u;
 const TAG_NO_LIGHTMAP: u32 = 0x4000000u;
 
@@ -123,8 +128,11 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let base = light_color.a * (vec3(light_dir.w) + d * light_color.rgb);
         ras = vec4(clamp(base + point_light(in.world_position.xyz, n), vec3(0.0), vec3(1.0)), in.color.a);
     } else {
-        // Prelit: the point lights add to the vertex colour.
-        ras = vec4(clamp(in.color.rgb + point_light(in.world_position.xyz, in.world_normal), vec3(0.0), vec3(1.0)), in.color.a);
+        // Prelit: the vertex colour at half (the game multiplies it by the
+        // render context's colour, 128, over 256: docs/rendering.md
+        // "Prelit colours"), then the point lights add to it.
+        let prelit = in.color.rgb * select(1.0, PRELIT_SCALE, depth_offset.z > 0.5);
+        ras = vec4(clamp(prelit + point_light(in.world_position.xyz, in.world_normal), vec3(0.0), vec3(1.0)), in.color.a);
     }
 #endif
     color = color * ras;
