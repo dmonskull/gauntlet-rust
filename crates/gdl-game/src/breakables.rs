@@ -324,8 +324,17 @@ fn hits(
                         let_out_monster(ty, pos, level.as_deref_mut(), &mut commands);
                     }
                     if let Some(ty) = inside.filter(|t| t.class != ItemClass::EnemyInfo) {
-                        // Keys come as many as the container says.
-                        let amount = (ty.class == ItemClass::Powerup && ty.subtype == 2).then(|| keys.unwrap_or(1).max(1));
+                        // Keys come as many as the container says (at least
+                        // one), a scroll as its number — the page of the
+                        // level's scroll texts it shows, as a chest's
+                        // (`items::release_contents`, `docs/items.md`
+                        // "Containers"). A barrel's scroll had taken its
+                        // type's 0 and showed no page (Part C 4).
+                        let amount = match ty.subtype {
+                            2 if ty.class == ItemClass::Powerup => Some(keys.unwrap_or(1).max(1)),
+                            items::SCROLL if ty.class == ItemClass::Powerup => keys,
+                            _ => None,
+                        };
                         let at = [pos[0], pos[1] - 1.0, pos[2]];
                         let name = ty.name.clone();
                         // (Online, a sync point may have brought it out

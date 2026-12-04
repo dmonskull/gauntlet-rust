@@ -26,6 +26,7 @@ mod fake_pad;
 mod familiars;
 mod flash;
 mod first_person;
+mod fixes;
 mod font;
 mod footsteps;
 mod frame_rate;
@@ -50,12 +51,15 @@ mod menu_arrow;
 mod message_box;
 mod model_mesh;
 mod options;
+mod mark_spot;
+mod pads;
 mod monsters;
 mod online;
 mod particles;
 mod party;
 mod pickup_notices;
 mod play_camera;
+mod point_lights;
 mod player;
 mod player_state;
 mod power_looks;
@@ -104,6 +108,7 @@ fn log_slow_frames(time: Res<Time<Real>>, mut frame: Local<u64>) {
 }
 
 fn main() {
+    pads::add_known_pads();
     let args = match Args::parse() {
         Ok(args) => args,
         Err(message) => {
@@ -139,6 +144,7 @@ fn main() {
     .insert_resource(ClearColor(Color::srgb(0.02, 0.02, 0.03)))
     .add_plugins((
         level_material::LevelMaterialPlugin,
+        point_lights::PointLightsPlugin,
         gamma::GammaBlendPlugin,
         camera::CameraPlugin,
         character::CharacterPlugin,
@@ -210,12 +216,28 @@ fn main() {
                 },
             };
             let devices = party::Devices { keyboard: true, ..default() };
-            party.join(0, player_state::new_member(&mut game.install, choice, name, None, devices));
+            // `GDL_CHARACTER=NAME` (testing): a saved character, as Load
+            // brings it back (its class, colour and record).
+            let saved = std::env::var("GDL_CHARACTER").ok().and_then(|wanted| {
+                let found = saves::Saves::read().file.characters.into_iter().find(|c| c.name.eq_ignore_ascii_case(&wanted));
+                if found.is_none() {
+                    eprintln!("warning: no saved character {wanted} in {}", saves::path().display());
+                }
+                found
+            });
+            let member = match &saved {
+                Some(c) => {
+                    let choice = player::PlayerChoice { class: c.class.clone(), variant: c.variant.clone() };
+                    player_state::new_member(&mut game.install, choice, &c.name, Some(c), devices)
+                }
+                None => player_state::new_member(&mut game.install, choice, name, None, devices),
+            };
+            party.join(0, member);
         }
         app.insert_resource(game)
             .insert_resource(party)
             .add_plugins((world::WorldPlugin, hud::HudPlugin, player::PlayerPlugin, combat::CombatPlugin, damage::DamagePlugin, play_camera::PlayCameraPlugin, first_person::FirstPersonPlugin, audio::GameAudioPlugin, population::PopulationPlugin, collision_debug::CollisionDebugPlugin))
-            .add_plugins(level_intro::LevelIntroPlugin)
+            .add_plugins((level_intro::LevelIntroPlugin, mark_spot::MarkSpotPlugin))
             .add_plugins((cheats::CheatsPlugin, tick_places::TickPlacesPlugin))
             .add_plugins((monsters::MonstersPlugin, projectiles::ProjectilesPlugin, critters::CrittersPlugin, effects::EffectsPlugin, deaths::DeathsPlugin, flash::FlashPlugin, fade::FadePlugin, quest::QuestPlugin, scene_light::SceneLightPlugin, saves::SavesPlugin))
             .add_plugins((

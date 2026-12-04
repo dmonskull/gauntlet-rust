@@ -481,7 +481,8 @@ fn run_scene(
     mechanics: Option<ResMut<Mechanics>>,
 ) {
     // Only in the tower, once it's readied (the wizard's model is built).
-    if scene.wizard_model.is_none() {
+    // `GDL_NO_SCENES=1` (testing: side-by-side shots) keeps him away.
+    if scene.wizard_model.is_none() || std::env::var("GDL_NO_SCENES").is_ok_and(|v| v == "1") {
         return;
     }
     let (Some(mut camera), Some(population), Some(nodes)) = (camera, population, nodes) else {

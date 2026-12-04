@@ -105,7 +105,14 @@ pub struct ItemRig {
     /// texture they change: (entity, binding, the shared material).
     pub texmods: Option<Arc<ActionTexMods>>,
     pub texmod_parts: Vec<(Entity, u16, Handle<LevelMaterial>)>,
+    /// Its particle systems (kind-4 nodes: a fire spout's flame), for
+    /// `items.rs` to run while the item is out.
+    pub particles: ItemParticles,
 }
+
+/// An item atree's particle systems: the node, the system's values and
+/// material, and its spray direction in the node's frame.
+pub type ItemParticles = Arc<[(usize, crate::particles::Params, Handle<LevelMaterial>, Vec3)]>;
 
 /// The texture modifiers each of an atree's actions runs, in order (a
 /// force field's generator lighting up, a transporter's swirl), with each
@@ -488,6 +495,8 @@ struct BuiltModel {
     flipbooks: Vec<(usize, FlipbookFrames)>,
     /// What its atree's actions do to its textures.
     texmods: Option<Arc<ActionTexMods>>,
+    /// Its atree's particle systems.
+    particles: ItemParticles,
 }
 
 impl BuiltModel {
@@ -527,7 +536,7 @@ fn build_model(
     images: &mut Assets<Image>,
 ) -> BuiltModel {
     let Some(r) = sources.resolve(name, monster) else {
-        return BuiltModel { source: None, atree: None, parts: Vec::new(), flipbooks: Vec::new(), texmods: None };
+        return BuiltModel { source: None, atree: None, parts: Vec::new(), flipbooks: Vec::new(), texmods: None, particles: Arc::new([]) };
     };
     let mut bounds = (Vec3::MAX, Vec3::MIN);
     let file = sources.list[r.source].model;
@@ -537,11 +546,10 @@ fn build_model(
         .filter_map(|&(node, object)| {
             // Each atree node draws with its render flags (blending, facing),
             // like a character's; hidden nodes and a chest's contents node
-            // (a placeholder card the game hides) don't draw. Unlike a
-            // hero's `CFGLOW`, which the effects system textures at run
-            // time, an item's glow is an ordinary part with its own texture
-            // (the red gem's `CFXP_GLOW` ring, the green potion's
-            // `XP_GLOW`; the others' names are cut short of "GLOW").
+            // (a placeholder card the game hides) don't draw. An item's
+            // glow is an ordinary part with its own texture (the red gem's
+            // `CFXP_GLOW` ring, the green potion's `XP_GLOW`; the others'
+            // names are cut short of "GLOW").
             let flags = match &r.atree {
                 Some(atree) => {
                     let n = &atree.nodes[node];
@@ -602,7 +610,26 @@ fn build_model(
             .collect();
         actions.iter().any(|l| !l.is_empty()).then(|| Arc::new(ActionTexMods { actions }))
     });
-    BuiltModel { source: Some(r.source), atree: r.atree, parts, flipbooks, texmods }
+    // Its particle systems (kind-4 nodes), textured from the same bank,
+    // as an effect's are (`effects::particle_systems`).
+    let particles: ItemParticles = r.atree.as_ref().map_or_else(
+        || Arc::new([]) as ItemParticles,
+        |atree| {
+            atree
+                .particles
+                .iter()
+                .map(|n| {
+                    let params = crate::particles::Params::of(&n.record);
+                    let texture = n.record.texture();
+                    let binding = file.texture_names.iter().find(|t| t.name.eq_ignore_ascii_case(&texture)).map(|t| t.binding);
+                    let image = binding.and_then(|b| caches[r.source].get(b, images)).map(|(i, _)| i);
+                    let material = params.material(image, level_materials);
+                    (n.node, params, material, Vec3::from(n.vector))
+                })
+                .collect()
+        },
+    );
+    BuiltModel { source: Some(r.source), atree: r.atree, parts, flipbooks, texmods, particles }
 }
 
 /// Spawns a built model at `transform` for placement `index`: the root,
@@ -667,6 +694,7 @@ fn spawn_built(
                     flipbooks,
                     texmods: model.texmods.clone(),
                     texmod_parts,
+                    particles: model.particles.clone(),
                 });
             }
         }

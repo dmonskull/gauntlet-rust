@@ -31,14 +31,49 @@
 @group(#{MATERIAL_BIND_GROUP}) @binding(7) var<uniform> uv_offset: vec4<f32>;
 // x: depth-test this much nearer the camera (an effect's depth bias);
 // y: environment-mapped (render flag 0x8000): the texture's coordinates
-// come from the normals, as the chrome's do
+// come from the normals, as the chrome's do; z: a model's prelit vertex
+// colours (they count half); w: the `lighting` fix
 @group(#{MATERIAL_BIND_GROUP}) @binding(8) var<uniform> depth_offset: vec4<f32>;
+// An action's texture wipe: (u * x + y, v * z + w); (1, 0, 1, 0) for none
+@group(#{MATERIAL_BIND_GROUP}) @binding(9) var<uniform> wipe: vec4<f32>;
+// The frame's point lights (point_lights.rs): [0].x the count, then per
+// light (place, 1 / range^2) and (colour, strength)
+@group(#{MATERIAL_BIND_GROUP}) @binding(10) var<storage, read> point_lights: array<vec4<f32>>;
+
+// What the point lights add at a point: for each, min(1, N.D x strength x
+// (1 - |D|^2 / range^2) / |D|^2) x its colour, D from the point to the light,
+// where N.D and the falloff are above 0.
+fn point_light(world: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    var sum = vec3(0.0);
+    let len = length(normal);
+    if (len < 1e-4) {
+        return sum;
+    }
+    let n = normal / len;
+    let count = u32(point_lights[0].x);
+    for (var i = 0u; i < count; i = i + 1u) {
+        let p = point_lights[1u + 2u * i];
+        let c = point_lights[2u + 2u * i];
+        let d = p.xyz - world;
+        let dd = max(dot(d, d), 1e-6);
+        let nd = dot(n, d);
+        let fall = 1.0 - p.w * dd;
+        if (nd > 0.0 && fall > 0.0) {
+            sum = sum + min(nd * c.w * fall / dd, 1.0) * c.rgb;
+        }
+    }
+    return sum;
+}
 
 // The mesh's tag (flash.rs): bits 0-23 a colour (0xRRGGBB, opaque); bit 24
 // draws it as the texture over the object (override −4), bit 25 in place of
 // the object's texture (override −2); bit 26 skips the lightmap stage
 // (render flag 0x4000).
 const TAG_OVER: u32 = 0x1000000u;
+// A model's prelit vertex colours count half (docs/rendering.md, "Prelit
+// colours"); set by depth_offset.z (LevelMaterial::prelit), not on
+// particles and other meshes whose vertex colour is a plain tint.
+const PRELIT_SCALE: f32 = 0.5;
 const TAG_REPLACE: u32 = 0x2000000u;
 const TAG_NO_LIGHTMAP: u32 = 0x4000000u;
 
@@ -64,7 +99,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let tag = mesh_functions::get_tag(in.instance_index);
     let tag_color = vec4(f32((tag >> 16u) & 0xFFu), f32((tag >> 8u) & 0xFFu), f32(tag & 0xFFu), 255.0) / 255.0;
 #ifdef VERTEX_UVS_A
-    var uv = in.uv + uv_offset.xy;
+    var uv = vec2(in.uv.x * wipe.x + wipe.y, in.uv.y * wipe.z + wipe.w) + uv_offset.xy;
     if (params.x > 2.5 || depth_offset.y > 0.5) {
         // The chrome (override −3, draw flag 0x80000) and environment-
         // mapped instances (draw flag 0x20000): the texture's coordinates
@@ -85,14 +120,25 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 #ifdef VERTEX_COLORS
     if (params.w > 0.5) {
         // The game's software lighting for unlit vertices: object colour x
-        // (ambient + N.L x light colour), clamped to a byte.
-        // Normal-less geometry (blob shadows) gets ambient only.
+        // (ambient + d x light colour), clamped to a byte. The game builds
+        // its light matrix with the light's direction down the first
+        // column but takes the first row as the direction, so d is only the
+        // light's X times the normal's (docs/rendering.md, "Lighting"):
+        // nearly flat. The `lighting` fix (depth_offset.w) takes the real
+        // N.L instead. Normal-less geometry (blob shadows) gets ambient only.
         let n = in.world_normal;
         let len = length(n);
-        let d = select(0.0, max(dot(n / max(len, 1e-6), light_dir.xyz), 0.0), len > 1e-4);
-        ras = vec4(clamp(light_color.a * (vec3(light_dir.w) + d * light_color.rgb), vec3(0.0), vec3(1.0)), in.color.a);
+        let unit = n / max(len, 1e-6);
+        let along = select(light_dir.x * unit.x, dot(unit, light_dir.xyz), depth_offset.w > 0.5);
+        let d = select(0.0, max(along, 0.0), len > 1e-4);
+        let base = light_color.a * (vec3(light_dir.w) + d * light_color.rgb);
+        ras = vec4(clamp(base + point_light(in.world_position.xyz, n), vec3(0.0), vec3(1.0)), in.color.a);
     } else {
-        ras = in.color;
+        // Prelit: the vertex colour at half (the game multiplies it by the
+        // render context's colour, 128, over 256: docs/rendering.md
+        // "Prelit colours"), then the point lights add to it.
+        let prelit = in.color.rgb * select(1.0, PRELIT_SCALE, depth_offset.z > 0.5);
+        ras = vec4(clamp(prelit + point_light(in.world_position.xyz, in.world_normal), vec3(0.0), vec3(1.0)), in.color.a);
     }
 #endif
     color = color * ras;

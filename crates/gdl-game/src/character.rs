@@ -194,6 +194,12 @@ pub fn load_monster(install: &mut GameInstall, name: &str) -> Result<CharacterDa
 /// Height of blob shadows above the feet.
 const SHADOW_LIFT: f32 = 0.1;
 
+/// A hero's glow node, found by name as the hero is built, and the draw
+/// flags ORed into it then: 0x800000 additive, 0x10 and 0x800 outside the
+/// draw mask (`docs/rendering.md`, "Blending and depth").
+const HERO_GLOW: &str = "CFGLOW";
+const HERO_GLOW_FLAGS: u32 = 0x0080_0810;
+
 /// The meshes one model object is drawn with.
 type PartMeshes = Vec<(Handle<Mesh>, Handle<LevelMaterial>)>;
 
@@ -484,6 +490,32 @@ impl CharacterModel {
         (model, anims)
     }
 
+    /// Builds with its bank's texture modifiers as [`Self::build_animated`]
+    /// does, finding flipbook frames the bank only names in `shared` (the
+    /// `WEAPONS` files), as the game finds them by name. A hero's hand glow
+    /// is one: its own binding carries the "untextured" bit (`0x100`), and
+    /// the bank's running flipbook draws `BLU_HANDGLOW00`… from `WEAPONS`.
+    pub fn build_with_shared(
+        data: &CharacterData,
+        texmods: &[gdl_formats::texmod::TexMod],
+        shared: Option<(&ModelFile, &[u8])>,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<LevelMaterial>,
+        images: &mut Assets<Image>,
+    ) -> (Self, Vec<crate::texanim::TexAnim>) {
+        let mut cache = TextureCache::new(&data.model, &data.textures).sharing_materials();
+        let mut model = Self::build_with(data, &mut cache, meshes, materials, images);
+        model.run_texmods(data, texmods, &mut cache, images);
+        let drawn = cache.materials_by_binding();
+        let mut shared = shared.map(|(m, t)| (m, TextureCache::new(m, t)));
+        let frames = |m: &gdl_formats::texmod::TexMod| {
+            let shared = shared.as_mut().map(|(m, c)| (*m, c));
+            crate::texanim::flipbook_images(m, &data.model, &mut cache, shared, images)
+        };
+        let anims = crate::texanim::bank_anims(texmods, &drawn, frames, materials);
+        (model, anims)
+    }
+
     /// Runs the texture modifiers of its actions and kind-3 nodes as it
     /// plays, from `texmods` (the list of the file its atree came from;
     /// built with `cache`).
@@ -523,12 +555,19 @@ impl CharacterModel {
         let mut flipbooks = Vec::new();
         for (i, node) in data.skeleton.nodes.iter().enumerate() {
             // The game hides DUMMY nodes and nodes with the hidden render flag.
-            // The rest draw with their render flags. Glows (CFXPGLOW: additive,
-            // camera-facing) get their texture from the effects system at run
-            // time (the instance's texture override), so they wait for effects.
-            let visible = node.has_model() && !node.hidden() && node.name != "DUMMY" && !node.name.ends_with("GLOW");
+            // The rest draw with their render flags, glows too: the ice
+            // monsters' XCCFGLOW and the lich's attack glows with their own
+            // textures, a hero's hand glow (the wizard's CFXPGLOW) with its
+            // bank's running flipbook ([`Self::build_with_shared`]). A hero's
+            // `%sCFGLOW` is singled
+            // out: building the hero finds it by name and ORs 0x800810 into
+            // its draw flags, making it additive (`docs/rendering.md`, "Item
+            // models"). Its node carries a plain camera-facing 0x04001800,
+            // and no monster node has that name.
+            let visible = node.has_model() && !node.hidden() && node.name != "DUMMY";
             let own = if visible { object_index(&format!("{}{}", data.skeleton.name, node.name)) } else { None };
-            parts.push((build(own, node.render_flags), Billboard::from_flags(node.render_flags)));
+            let flags = if node.name == HERO_GLOW { node.render_flags | HERO_GLOW_FLAGS } else { node.render_flags };
+            parts.push((build(own, flags), Billboard::from_flags(flags)));
             if node.kind == NodeKind::Flipbook {
                 let frames: Vec<(u16, Vec<PartMeshes>)> = (0..data.clips.actions.len())
                     .map(|a| {
@@ -842,7 +881,7 @@ fn show_look(
     }
     let binding = model.bindings.get(&part.shared.id()).copied();
     let texture = look.texture.clone().filter(|(b, ..)| Some(*b) == binding);
-    if texture.is_none() && look.alpha.is_none() {
+    if texture.is_none() && look.alpha.is_none() && look.wipe.is_none() {
         if current != part.shared.id() {
             material.0 = part.shared.clone();
         }
@@ -850,7 +889,7 @@ fn show_look(
         return;
     }
     let Some(diffuse) = materials.get(&part.shared).map(|m| m.diffuse.as_ref().map(Handle::id)) else { return };
-    let wanted = (Look { texture, alpha: look.alpha }, diffuse);
+    let wanted = (Look { texture, alpha: look.alpha, wipe: look.wipe }, diffuse);
     if part.shown.as_ref() != Some(&wanted) {
         let Some(mut m) = materials.get(&part.shared).cloned() else { return };
         if let Some((_, image, blend)) = &wanted.0.texture {
@@ -862,6 +901,9 @@ fn show_look(
             if alpha < 255 {
                 m.widen_alpha(AlphaMode::Blend);
             }
+        }
+        if let Some(w) = wanted.0.wipe {
+            m.wipe = Vec4::from_array(w);
         }
         match &part.copy {
             Some(copy) => {

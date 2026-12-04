@@ -63,6 +63,7 @@ impl Plugin for ItemsPlugin {
                     build_items.run_if(resource_exists_and_changed::<LevelPopulation>),
                     attach_models,
                     pose_items,
+                    (attach_item_emitters, drive_item_emitters).chain(),
                     show_rocks,
                     place_falling,
                     show_contents,
@@ -106,7 +107,7 @@ pub const CHEST_EXP_TICK: &str = "S_TICKY";
 /// legendary items, scrolls, gems, gargoyle pieces.
 const OBELISK: i32 = 12;
 const LEGENDARY: i32 = 13;
-const SCROLL: i32 = 14;
+pub(crate) const SCROLL: i32 = 14;
 const GEM: i32 = 15;
 const GARGOYLE_PIECE: i32 = 16;
 /// Obstacle subtype: a boss level's safe rock, drawn by its stage
@@ -530,6 +531,10 @@ struct Item {
     /// and walking into it wakes the critter (the touch handler's placed
     /// monster case).
     statue: bool,
+    /// A generator broken to strength 0 (its strength byte `+0xE2`): its
+    /// wreck stays but is walked through (the touch handler blocks a
+    /// generator only while `+0xE2` ≠ 0, `docs/items.md`).
+    spent: bool,
     atree: Option<Arc<Atree>>,
     model: Option<Entity>,
     /// A container's contents, resolved.
@@ -1011,6 +1016,7 @@ impl LevelItems {
             .filter(|i| near(i) < HOLD_ACROSS && (i.shape.centre[1] - at[1]).abs() < HOLD_UP)
             .min_by(|a, b| near(a).total_cmp(&near(b)))?;
         item.held = true;
+        info!("item {} {} held by the critter standing on it at {at:.2?}", item.placement, item.ty.name);
         Some(item.placement)
     }
 
@@ -1028,6 +1034,7 @@ impl LevelItems {
     /// to move there and show.
     pub fn drop_held(&mut self, placement: usize, at: [f32; 3], delay: i32) -> Option<Entity> {
         let i = self.find_mut(placement)?;
+        info!("item {} {} dropped by its critter at {at:.2?} (takeable in {delay} fields)", i.placement, i.ty.name);
         i.held = false;
         i.delay = delay;
         i.position = at;
@@ -1123,6 +1130,14 @@ impl LevelItems {
         Some(stage)
     }
 
+    /// Generator `placement` is broken to strength 0: its wreck stays, and
+    /// is walked through from now on.
+    pub fn spend_generator(&mut self, placement: usize) {
+        if let Some(i) = self.find_mut(placement) {
+            i.spent = true;
+        }
+    }
+
     /// Frees the item at once, model and all (the game's `+0xC4 = 0xFFFF`),
     /// and what it holds hanging in it.
     pub fn free(&mut self, placement: usize, commands: &mut Commands) {
@@ -1207,6 +1222,22 @@ impl LevelItems {
             ItemClass::Powerup => PlacementParams::Powerup { count: amount.unwrap_or(ty.amount as i32) as i16 },
             _ => PlacementParams::None,
         };
+        // Tracking pickups let out where a hero can't reach them (Mark's
+        // banana inside a grave): every item let out at run time, and the
+        // nearest generator or placed monster, which block the hero.
+        if ty.class == ItemClass::Powerup {
+            let near = self
+                .items
+                .iter()
+                .filter(|i| !i.gone && matches!(i.class(), ItemClass::Generator | ItemClass::EnemyInfo))
+                .map(|i| {
+                    let (dx, dz) = (i.position[0] - position[0], i.position[2] - position[2]);
+                    ((dx * dx + dz * dz).sqrt(), i.placement, i.ty.name.as_str())
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let near = near.map_or(String::from("none"), |(d, n, name)| format!("{name} {n} {d:.2} away"));
+            info!("item let out: {} as {placement} at {position:.2?}; nearest blocker {near}", ty.name);
+        }
         self.items.push(Item {
             placement,
             shape: Shape::of(&ty, position, rotation),
@@ -1227,6 +1258,7 @@ impl LevelItems {
             gone: false,
             held: false,
             statue: false,
+            spent: false,
             atree: None,
             model: None,
             contents: None,
@@ -1306,6 +1338,7 @@ impl LevelItems {
             SCROLL if powerup => Some(count),
             _ => None,
         };
+        debug!("container {placement} lets out {} (subtype {}), count {count}, amount {amount:?}", ty.name, ty.subtype);
         let delay = if powerup { CONTENTS_DELAY } else { 0 };
         let from = Released::Contents(placement);
         if powerup && hangs {
@@ -1487,6 +1520,7 @@ pub(crate) fn build_items(
             gone: false,
             held: false,
             statue: false,
+            spent: false,
             atree: None,
             model: None,
             contents,
@@ -1588,6 +1622,88 @@ fn attach_models(
             }
             None => commands.entity(entity).despawn(),
         }
+    }
+}
+
+/// One of an item model's particle systems: the item, the node it sprays
+/// from and its direction in that node's frame.
+#[derive(Component)]
+struct ItemEmitter {
+    placement: usize,
+    bone: Entity,
+    direction: Vec3,
+    /// For the log: on last frame, and the most particles and the highest
+    /// reach this burst.
+    was_on: bool,
+    most: usize,
+    peak: f32,
+}
+
+/// Gives each new item model its atree's particle systems (a fire spout's
+/// flame), off until [`drive_item_emitters`] turns them on.
+fn attach_item_emitters(
+    mut commands: Commands,
+    rigs: Query<(&PlacementIndex, &ItemRig), Added<ItemRig>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (&PlacementIndex(placement), rig) in &rigs {
+        for (k, (node, params, material, direction)) in rig.particles.iter().enumerate() {
+            let Some(&bone) = rig.bones.get(*node) else { continue };
+            let seed = (placement as u32).wrapping_mul(31).wrapping_add(k as u32);
+            let e = crate::particles::spawn_item_emitter(params.clone(), material.clone(), seed, &mut commands, &mut meshes);
+            commands.entity(e).insert(ItemEmitter { placement, bone, direction: *direction, was_on: false, most: 0, peak: 0.0 });
+            debug!("item {placement}: particle system on node {node}");
+        }
+    }
+}
+
+/// Moves each item particle system with its node and switches it with its
+/// item: a damage tile's flame runs while the tile is out of its `OFF`
+/// action (`ONA`, `ON`, `ONB`) — a stand-in: which actions the game's
+/// system sprays in isn't traced (docs/missing-objects.md); other items'
+/// systems stay off until each is checked against the original. A system
+/// whose model is gone goes too.
+fn drive_item_emitters(
+    mut commands: Commands,
+    items: Res<LevelItems>,
+    bones: Query<&GlobalTransform>,
+    mut emitters: Query<(Entity, &mut ItemEmitter, &mut crate::particles::Emitter)>,
+) {
+    for (entity, mut item_emitter, mut emitter) in &mut emitters {
+        let Ok(bone) = bones.get(item_emitter.bone) else {
+            commands.entity(entity).try_despawn();
+            continue;
+        };
+        let view = items.view(item_emitter.placement);
+        let out = view.as_ref().is_some_and(|v| v.live && v.ty.class == ItemClass::DamageTile && v.state != 0);
+        let direction = bone.rotation() * item_emitter.direction;
+        emitter.follow(bone.translation(), direction, out);
+        // The log: each burst's start (where and which way) and, as it
+        // ends, how many particles were out at most and how high they got.
+        let (count, top) = emitter.reach();
+        if out && !item_emitter.was_on {
+            let p = emitter.params();
+            debug!(
+                "item {} flame on at {:.2} along {:.2}: speed {} life {:?} rise {} spread {:.3} rates {:?} sizes {:?} additive {}",
+                item_emitter.placement, bone.translation(), direction, p.speed, p.life, p.rise, p.spread, p.rates, p.sizes, p.additive
+            );
+            item_emitter.most = 0;
+            item_emitter.peak = 0.0;
+        }
+        if out && count > item_emitter.most && count >= 60 {
+            let h = emitter.heights();
+            let q = |f: f32| h[((h.len() - 1) as f32 * f) as usize];
+            debug!(
+                "item {} flame column: {} particles, heights min {:.2} q1 {:.2} median {:.2} q3 {:.2} max {:.2}",
+                item_emitter.placement, h.len(), q(0.0), q(0.25), q(0.5), q(0.75), q(1.0)
+            );
+        }
+        item_emitter.most = item_emitter.most.max(count);
+        item_emitter.peak = item_emitter.peak.max(top);
+        if !out && item_emitter.was_on {
+            debug!("item {} flame off: at most {} particles, {:.2} high", item_emitter.placement, item_emitter.most, item_emitter.peak);
+        }
+        item_emitter.was_on = out;
     }
 }
 
@@ -2195,7 +2311,8 @@ fn blocks(item: &Item) -> bool {
     }
     match item.class() {
         ItemClass::Container => !(item.state == 2 && item.holds.is_some()),
-        ItemClass::Door | ItemClass::Generator | ItemClass::EnemyInfo => true,
+        ItemClass::Generator => !item.spent,
+        ItemClass::Door | ItemClass::EnemyInfo => true,
         ItemClass::Obstacle => match item.ty.subtype {
             ROCK_FALL | LEAF_FALL | ROCK_SINK | DEBRIS | SHOT_FALL => false,
             SAFE_ROCK => item.stage > 0,
@@ -2315,6 +2432,8 @@ fn touch(
                 Touch::Block
             }
         }
+        // Only while it has strength (`+0xE2`): a wreck is walked through.
+        ItemClass::Generator if item.spent => Touch::Pass,
         ItemClass::Generator => Touch::Block,
         ItemClass::Obstacle => match item.ty.subtype {
             // A rock fall, sinking rock or falling leaves is set off (with
@@ -2530,6 +2649,7 @@ fn pick_up(
         }
         // A scroll shows its text: this level's, numbered from 1.
         SCROLL => {
+            debug!("scroll picked up as page {} of {}", *amount, out.scrolls);
             if let Ok(n) = usize::try_from(*amount - 1) {
                 let group = out.scrolls.clone();
                 out.message(&group, n, None);
@@ -3715,6 +3835,12 @@ mod tests {
         items.add(boxed(ItemClass::Generator), [0.0; 3], identity, None, 0);
         assert!(stopped(&items, 4, -3.0, -1.2, Some(4)));
         assert!(!stopped(&items, 4, -3.0, -1.2, None), "a broken generator's wreck");
+        // A hero is stopped by it while it has strength, and walks
+        // through its wreck (the touch handler's `+0xE2` test).
+        let p = items.items[0].placement;
+        assert!(items.in_way().contains(&p));
+        items.spend_generator(p);
+        assert!(!items.in_way().contains(&p), "a broken generator's wreck is walked through");
 
         let mut items = LevelItems::default();
         items.add(boxed(ItemClass::Powerup), [0.0; 3], identity, None, 0);

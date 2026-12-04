@@ -369,8 +369,19 @@ near the screen (+ 15). Then for each active monster:
      the avoid timer (set to 20 by a wall or monster) runs out, turn π/4
      (`r2-0x6e18`; AI 2 one way, 4 the other), swapping AI after 4 turns;
      touching a player turns it at them.
-   - **0** (`FUN_80046abc`): like 7, but searches nine offsets
-     (`0x8011bb24`) for a free heading.
+   - **0** (`FUN_80046abc`; ported 2026-11-28, `monsters::search_heading`):
+     no target or not aware → AI 5/6 by slot. Else, while the wait a
+     block set (`+0x358`) runs it counts down and the heading holds;
+     otherwise from the heading at the player (`FUN_8002c780`) it tries
+     nine headings — the table `0x8011bb24`: 0, then π/8 eight times,
+     added up — all round one side (`+0x354` < 1 subtracts), each
+     wrapped to ±π: the first whose next step (the type's step,
+     `0x80250810`, at 0.1 + `+0x238` above the feet) is free
+     (`FUN_8004c834`), that doesn't undo a turn (within 2° of the last
+     heading `+0x250`, unless the last turn was within 2°: `r2-0x6e40`) and
+     isn't 178° or more round (`r2-0x6e38`) is taken (its index in
+     `+0x364`); none: straight at the player. Then `FUN_8004cc84(1.0,
+     heading)`, the turn and the mover, as 7.
    - **5 / 6** (`FUN_800477ac`, `FUN_80047b58`, the unaware): walk the
      heading (`FUN_8004cc84(1.0, …)`). While the avoid timer runs it counts
      down, and when it runs out the heading turns a quarter (π/2,
@@ -532,7 +543,7 @@ tool text. Nothing else named.
   backing off, the throw pause) and the suicide runners `0x12` (below); 0
   uses 7's chase (its nine-angle search isn't); every other AI (3, 5/6,
   14…; the fireball casters `0x1C`/`0x1D`/`0x1F` chase and fire on their
-  blows) uses the chase too, and variants without a WALK or RUN animation
+  blows) uses the chase too (AI 0's own search is ported now), and variants without a WALK or RUN animation
   stand still instead of gliding. The crowd penalty in target choice isn't
   applied (one player).
 - **Unaware** monsters walk and turn as the game's AI 5/6 do, and the AIs

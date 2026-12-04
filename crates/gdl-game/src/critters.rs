@@ -643,8 +643,22 @@ struct CritterDrop {
 }
 
 /// Fields before a dropped item can be picked up (a stand-in: the game
-/// tosses it out, and it can be had where it lands).
+/// tosses it out, and it can be had 10 fields after it lands).
 const DROP_DELAY: i32 = 30;
+
+/// Where a dropped item comes to rest: the game tosses it out from where
+/// the critter fell (`docs/critters.md`, "The drop") and, as the toss
+/// ends, drops it onto the floor below like any item (searching 4 above
+/// to 10 below, radius 1, and 0.1 up: `items.rs`'s build). The toss's
+/// flight isn't ported yet; the floor drop is — without it an item stayed
+/// at the critter's own height, inside whatever it died over (Mark's
+/// banana by a monster portal, levelG1).
+fn drop_spot(at: [f32; 3], ground: Option<&LevelGround>) -> [f32; 3] {
+    match ground.and_then(|g| g.0.floor_height(at)) {
+        Some(y) => [at[0], y + 0.1, at[2]],
+        None => at,
+    }
+}
 
 /// A target on a critter: one of its hit spheres (its type's `NODE`
 /// records, numbered across the body and its parts), or — `node` none —
@@ -703,8 +717,8 @@ pub struct CritterLevel {
     victory: Option<Victory>,
     /// Events this tick, for `GDL_CRITTER_SHOT_ON`.
     events: Vec<&'static str>,
-    /// Stand-in look for critter missiles: their effect models are drawn by
-    /// the effects system (textures it supplies), which isn't done.
+    /// Stand-in look for a critter missile whose effect has no model in the
+    /// critter's folder or the effect bank.
     glow: (Handle<Mesh>, Handle<StandardMaterial>),
     rng: u32,
     /// The items the placed critters hold, and what the dead ones leave
@@ -2690,10 +2704,12 @@ fn drop_items(
     (population, contents): (Option<Res<LevelPopulation>>, Option<Res<ContentModels>>),
     mut models: Query<&mut Transform>,
     (mut hints, mut loot): (MessageWriter<ShowHint>, MessageWriter<BossLoot>),
+    ground: Option<Res<LevelGround>>,
 ) {
     let (Some(mut level), Some(mut items)) = (level, items) else { return };
     loot.write_batch(std::mem::take(&mut level.loot));
-    for d in std::mem::take(&mut level.drops) {
+    for mut d in std::mem::take(&mut level.drops) {
+        d.at = drop_spot(d.at, ground.as_deref());
         let dropped = if let Some(h) = d.held {
             if let Some(m) = items.drop_held(h, d.at, DROP_DELAY)
                 && let Ok(mut t) = models.get_mut(m)
@@ -3856,6 +3872,7 @@ fn launch(c: &Critter, me: Entity, d: &CritterDamage, damage: f32, level: &mut C
         dir = turn_dir(dir, d.yaw + spread, if d.flags & 8 != 0 { d.pitch } else { 0.0 });
     }
     let model = c.kind.effects.get(&e).map(|m| m.as_ref());
+    let has_model = model.is_some();
     let stop = hit_record(c, d, level.realm);
     info!(
         "critter {me:?} launches a missile: {damage:.0} damage at {speed:.0}/s from {start:?}, radius {:.2}, burst {:.1}",
@@ -3880,11 +3897,13 @@ fn launch(c: &Critter, me: Entity, d: &CritterDamage, damage: f32, level: &mut C
             life: None,
         },
     );
-    // Stand-in glow (half its burst radius): some effect models take their
-    // textures from the effects system, which doesn't supply them yet.
-    let (mesh, material) = level.glow.clone();
-    let glow = Transform::from_scale(Vec3::splat(0.5 * d.radius.max(1.0) / record.size.max(0.01)));
-    commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), glow, ChildOf(e)));
+    // The effect model draws with its own textures (FBALL_LOOP's
+    // FBALL_LP). Without one a glow of half the burst radius stands in.
+    if !has_model {
+        let (mesh, material) = level.glow.clone();
+        let glow = Transform::from_scale(Vec3::splat(0.5 * d.radius.max(1.0) / record.size.max(0.01)));
+        commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), glow, ChildOf(e)));
+    }
 }
 
 /// Walks at the move's speed (× the level's monster speed) in its

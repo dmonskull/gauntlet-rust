@@ -128,10 +128,95 @@ direction `+0xF0`, colour `+0xFC`, intensity `+0x108` — ambient 0.8 and a
 white light along (−1, −6, 2) in every level except B6. Up to three lights
 are supported (`+0x9C` count, `+0xBC` array of the lighting environment);
 the levels use one. Prelit vertices are multiplied by the instance colour
-instead. Point lights (the `r13-0x6a9c` list) aren't implemented yet.
+instead, and the point lights are added to them too (see "Prelit colours").
 
-We light per pixel in `level.wgsl` with the same formula (`SceneLight`,
-set from the level's record when it loads).
+**The light matrix is used transposed.** `FUN_800ad810` writes up to three
+lights' directions down the *columns* of a matrix (`0x802ce818`), and the
+vertex routine takes `N · L` as the first *row* of that matrix (times the
+model matrix, `0x802cc0d8`) dotted with the normal (`FUN_800ae000`). With
+one light the first row is (L.x, 0, 0), so the directional term is
+L.x × the normal's X, at most 0.156 for the levels' (−1, −6, 2) light:
+software-lit things are ambient and almost nothing else. Read live from
+Rev 0 in Dolphin (`gdl-warp peek`, levelB1, 2026-11-30): light matrix rows
+(0.156, 0, 0), (0.937, 0, 0), (−0.312, 0, 0); colour 1, 1, 1; ambient 0.8;
+the concatenated matrix's first row 0.156 × the model's. It's why the lava
+vents (one up-facing square) came out 1.8× too bright when the port lit
+them with the full `N · L`: up-facing faces get none of it in the game.
+
+We light per pixel in `level.wgsl` with the game's formula, transposed
+matrix included (`SceneLight`, set from the level's record when it
+loads).
+
+## Prelit colours
+
+Level geometry and most objects carry their lighting baked into their
+vertex colours. In `FUN_800c48c0`'s prelit path each vertex colour is
+multiplied by the render context's colour (`ctx+0x10`, set to 128 × the
+instance's scale by `FUN_800c67a0`) and shifted down by 8: 128 / 256, so
+the disc's vertex colours count half before the TEV's ×2 stage (the same
+×2 the software-lit path's 0x80 = 1.0 is built for).
+
+Measured before the change, the port against Rev 0 in Dolphin on the same
+view (`tools/gdl-warp compare`, raw captures, no colour correction): the
+hub floor 17,12,9 vs 36,24,17 (≈0.5); levelG1 hedges 0.45–0.47, path 0.53,
+stones 0.48, grass 0.57.
+
+We scale prelit vertex colours by 0.5 in `level.wgsl` (`PRELIT_SCALE`),
+only on model meshes (`LevelMaterial::prelit`); a particle's vertex colour
+is its tint and stays whole. Point lights are added after the halving.
+
+## Point lights
+
+**The pool** (lighting environment `+0x1C` of `r13-0x6b20`): 13 records of
+`0x50` from `+0x28C`, a free list (`+0xB8`) and a used list (`+0xB4`,
+newest first, linked at `+0x28`). `FUN_80067988` empties it every frame
+(`FUN_800c0ff0`), and the frame's sources add theirs with
+`FUN_800c0dd8(range, strength, place, colour)`: colour `+0x00`, place
+`+0x10`, range `+0x20`, strength `+0x24`; with none free the oldest is
+taken back (`FUN_800c0ed0(0)`, the list's tail). Before drawing,
+`FUN_800c9744` turns each into a light: place, k = 1 / range²
+(`r2-0x476c` = 1), colour × 128 (`r2-0x471c`: in byte units, 0x80 = 1.0),
+strength × the environment's `+0x98` (1). For each instance
+`FUN_800c3bbc` (with `r13-0x7bc4` set, always) calls `FUN_800c5f20(its
+radius)`, which keeps the lights whose range reaches its bounds (12 at
+most) in the object's space at `0x802cbed8`, for the render context's
+`+0x74`/`+0x70`.
+
+**Per vertex** (`FUN_800c48c0`), after the lit (N·L) or prelit (vertex
+colour) colour, for each kept light with D from the vertex to the light:
+N·D > 0 and 1 − k|D|² > 0 add min(1, N·D × strength × (1 − k|D|²) / |D|²)
+× colour; the sum is clamped to 0–255. World geometry is lit by them as
+characters and items are.
+
+**The sources** are an effect slot's light (`FUN_800910e4(range, slot,
+colour)`: slot `0x802855a8` range, `0x80285598` colour; default white
+`0x801274d8`), cast by `FUN_80094418` every frame while the range is above
+0, 1 above the slot (`r2-0x5698`), strength 2 (`r13-0x7d08`), range × an
+envelope × 1 (`r13-0x7d0c`) — 1, but for slots with flag `0x20` and not
+`0x10`, which rise and fall over their life less `0x80285614`
+(lifetime `0x80285604`; not traced: here 1) — and the heroes' in a dark level.
+Who sets a slot's light:
+
+| caller | what | colour | range |
+| --- | --- | --- | --- |
+| `FUN_8002fc08` | a monster's bomb (missile kind 1) | red (2, 0, 0), `0x80119bf4` | 5 (`r2-0x73b8`) |
+| `FUN_80089114` | a hero's `DAMG` effect (power, turbo, combo blows) | by class, `0x80120568`: red, blue, cyan, green for WAR, VAL, WIZ, ARC (and again for the next four) | 2 × the record's `+0x18` (else `+0x10`) |
+| `FUN_80091c9c` | the co-op combo's COMBO_SPH | the partner's colour (`0x801218bc` → `0x80121868`) | 10 (`r2-0x56c4`) |
+
+Potion blasts cast none. **A dark level** (`LEVL +0x00` flag 8, only
+`levelS5`): in play (mode `0x4010`) each hero gives off a light 10
+(`r13-0x7d88`) above its top point, range 20 (`r13-0x7d8c`), strength 10
+(`r13-0x7d90`), in its colour (`0x8011f9c0`: yellow (2, 2, 1.5), blue
+(1.5, 1.5, 2), red (2, 1.5, 1.5), green (1.5, 2, 1.5)); and the ambient
+there is clamp(the level's × `r13-0x715c` − 1, 0, 1) = 0 (`FUN_80067988`,
+`FUN_800b64cc`; not done here).
+
+`point_lights.rs` keeps the frame's lights (`GivesLight` on an entity, the
+heroes in a dark level) and writes them into one storage buffer every
+level material reads (binding 10). Done: the monsters' bombs and the dark
+level's heroes; the hero `DAMG` effects and the co-op combo aren't ported
+yet. Stand-ins: per pixel, from every light, where the game lights per
+vertex from the 12 reaching the object.
 
 ## Colour space
 
@@ -227,7 +312,10 @@ action once past it — and:
   the mesh — with x = f − phase, m = min(period, count), w = count / m,
   the visible span [start, end] goes [x(1 + w)/m − 2w, 1] while x < m, then
   to [0, w] by x = count, then [(x − count)/m, w] until x = count + m, and
-  [1, w] after. −6 does nothing.
+  [1, w] after. −6 does nothing. Ported (`texanim::wipe_span`, the
+  material's `wipe` uniform: (u·x + y, v·z + w), identity (1, 0, 1, 0));
+  on the disc only the bosses' attack effects carry them (the lich, the
+  wraith, the djinn, the P-boss), all as node modifiers.
 
 Each setter walks from the object down its subtree (param 1): itself, its
 children and theirs, but no further into a child whose render flags have
@@ -385,14 +473,14 @@ and what `FUN_800ceeb8` makes of them:
 | 1 (`+4` i16, `+6` byte) | 1 | built-in preset first (`0x80127fc4`, ids 0–7); the letter `PSYS<letter>` names |
 | 2, 3 | — | flag values and mask: `0x80` → instance `0x800000` (additive), `0x100` → `0x40000000`, `0x200` → `0x800`, `0x400` → `0x40`, `0x800` → `0x80`; `1/2/4/0x20/0x40` → emitter flags |
 | 5, 6, 7 | 2, 4, 8 | emitter counts (`+0x2E`: ring size, `+0x30`, `+0x32`) |
-| 8, 9 | `0x10` | the two emitting phases' lengths, s (× 30 → frames; 999 on every record) |
-| 10, 11 | `0x20` | particle life: shortest, plus a random extra, s |
+| 8, 9 | `0x10` | the two emitting phases' lengths, s (× 30 → frames, the first at least 1; negative: repeats for good; 999 on the built-in presets, which most records keep; levelB1's water drops 1 and 1) |
+| 10, 11 | `0x20` | the two lives every particle lives in turn, s (× 30 → bytes of frames) |
 | 14 | `0x40` | spray cone, degrees (half-angle π·v/360; ≥ 359 all round) |
 | 15 | `0x8000` | `+0x5C` |
 | 0x10–0x17 | `0x4000` | texture name (in the level's `objects.ngc`, or `WEAPONS`) |
 | 0x18–0x1A | `0x80` | direction (default up) |
-| 0x1B–0x1D | `0x100` | start box half-size |
-| 0x1E–0x21 | `0x200` | emission rates, particles/s: phase A start and slope, phase B start and slope (`+0xD0..DC`) |
+| 0x1B–0x1D | `0x100` | start box size (particles start within ± half of it, in the emitter's frame) |
+| 0x1E–0x21 | `0x200` | emission rates, particles/s: phase A's start and end, phase B's start and end (`+0xD0..DC`; `FUN_800cea50` turns them into ramps over the phases) |
 | 0x22 | `0x400` | rate jitter, % |
 | 0x23 | `0x800` | buoyancy: × −32/900 per frame² (negative rises) |
 | 0x24 | `0x1000` | `+0x9C` (× −1; not identified) |
@@ -405,15 +493,13 @@ The library (`FUN_800cbf44`, per emitter per frame) keeps particles in
 packed rings filled through emitter callbacks and states 0 (delay) → 2/3
 (phase A: rate `+0xD0` + `+0xD4`·t) → 4/5 (phase B) → 6 (done) → 8
 (freed); `particles.rs` simulates each particle directly from the record
-instead (stand-in), with the phases taken as always on for the world's
-systems; an effect's emit for its record's first time and are gone after
-its second, but never outlast the effect (records without times of their
-own, like `POWERUPS`' `GETGEM*` sparkles, would otherwise run 999 s: the
-emitters belong to the effect's model, which its slot frees at its end;
-whether the last particles finish or vanish then isn't traced — they
-finish). Unconfirmed: whether
-the library counts frames or video fields (twice as many: brighter, busier
-torches). `GDL_PARTICLE_TEST=<letter>` with `GDL_LOOK_AT="0,0.5,-6,10"`
+instead (stand-in), the world's systems at their first rate for good; an
+effect's emits through its two phases ("The particle maths" below) but
+never outlasts the effect (records without times of their own, like
+`POWERUPS`' `GETGEM*` sparkles, would otherwise run 999 s: the emitters
+belong to the effect's model, which its slot frees at its end; whether
+the last particles finish or vanish then isn't traced — they finish). The
+library counts 30 Hz frames, not video fields (below). `GDL_PARTICLE_TEST=<letter>` with `GDL_LOOK_AT="0,0.5,-6,10"`
 on levelA1 shows one record's system in the open. What's known of the
 setup:
 
@@ -439,14 +525,80 @@ setup:
   `"Setting PSYS attribute after draw"` mark the library's other entry
   points (`0x800cc…`–`0x800d1…`).
 
+### The particle maths
+
+Read from the library (Rev 0) on 2026-11-29:
+
+- **Clock.** Ages count whole frames, 30 a second: the counter
+  `DAT_80127eec` steps by the frame time over 10,000,000, and the frame
+  timer puts 10,000,000 on two video fields (`r13-0x7590`). Rates and speeds are taken per frame (× 1/30, `r2-0x4540`).
+- **Lives.** Words 10 and 11 are two lives, not a shortest and a random
+  extra: × 30 into bytes `+0x60` (at least 1) and `+0x61`, and every
+  particle lives both (the ring frees a particle at `+0x60 + +0x61`).
+- **Keys.** Each channel's four keys (colours `+0xE0..0x11C`, size `+0x120`,
+  × 450 in, ÷ 450 out) become two ramps (`FUN_800cea50`): key 1 to key 2
+  over the first life, key 3 to key 4 over the second.
+- **Position** (`LAB_800cd074`–`800cd150`, by the system's flags):
+  start + age × speed × direction, plus buoyancy × −32/900 × age² on Y
+  (age², not half of it: an acceleration of −64 × buoyancy units/s²).
+- **Direction** (`FUN_800cd7d4`): turned off the record's direction by
+  random × the half-angle (even in angle, not in area), round it at any
+  angle; under 1° straight, 359° and up all round.
+- **Start** (`FUN_800cd324`): the box's size × (random − ½) on each axis,
+  so the record's box is a full size, centred.
+- **Draw** (`FUN_800ccbec`): a camera-facing square, size key × the
+  instance's scale on a side, in the key's colour and alpha (alpha's low
+  bit dropped); squares under a pixel across are skipped, 2048 a frame at
+  most.
+
+- **Rates** (`FUN_800cbf44`, `FUN_800cea50`): the rate runs from the first
+  to the second over phase A, from the third to the fourth over phase B,
+  then the emitter stops (state 6) and is freed when its last particle
+  dies. × (1 + jitter × (2·random − 1)) each frame.
+- **Which direction** (`FUN_800cdfdc`): spread 0 → every particle the
+  same direction (`FUN_800cdcb0`); −1 (under 0°, or 359° and up) → a
+  random point of the cube ±0.1 made unit length (`FUN_800cda10`), at the
+  speed; else the cone. The cone's two sides (`FUN_800cdcf0`) are built
+  from the frame's velocity without being made unit length: for a spray
+  along Y they're (vy, −vx, 0) and (vz·vx, vz·vy, −(vy² + vx²)), so the
+  second is |v| per frame times the first. A fire spout at 15 units/s
+  (0.5 a frame) sprays half as wide along Z as along X.
+- **Built-in presets** (`0x80127fc4`, 8 × `0x138`, read from Rev 0's
+  data): `particles.rs`'s `PRESETS` match them value for value; their four
+  rates are equal and their times 999 s.
+
+`particles.rs` follows these, still simulating each particle directly
+instead of the library's shared tables of start points and directions;
+the world's systems give off their first rate for good (their phases are
+999 s), and the start box is laid along the world's axes.
+
 ## Item models
 
 Items built from an atree draw each node with that node's render flags
 (blending, depth, camera facing), like characters; hidden nodes are left
 out, and a chest's contents node (`NULL1`, [items.md](items.md),
-"Containers"). Glow nodes draw like any other: only a hero's `%sCFGLOW`
-is looked up by name and textured by the effects system at run time. The
-rewrite had left out every item node named `…GLOW` too, which hid the red
+"Containers"). Glow nodes draw like any other. The game singles out one
+by name: a hero's `%sCFGLOW`, found when the hero is built (`FUN_8007ae84`,
+`FUN_800b8684`), gets `0x800810` ORed into its draw flags (`FUN_800ba658`):
+additive, where its node's own flags (`0x04001800`) are plain
+camera-facing. `%sCFGLOW` and the menus' `ATT_GLOW` are the game's only
+GLOW strings, so character models draw their glow nodes: the ice
+monsters' `XCCFGLOW`, the gargoyle's `XPGLOW` and the lich's `ATK1FX`/
+`ATK2FX` glows with their own textures (the rewrite had hidden every
+character node ending in GLOW).
+
+**The heroes' hand glows** (the wizard's and sorceress's `CFXPGLOW`, the
+jackal's `CFGLOW`…) draw a binding whose runtime flags carry `0x100`: the
+load (`FUN_800c7510`) leaves it untextured, whatever its offset points at
+(decoded anyway, it's noise). Their picture is the hero bank's running
+flipbook on that binding (`BLU_HANDGLOW`, frames named `BLU_HANDGLOW00`,
+5 × 2 ticks), whose frames only `WEAPONS` holds, found by name.
+`CharacterModel::build_with_shared` builds a hero that way and
+`texanim::OwnTexAnims` steps the flipbook. 432 objects on the disc draw
+such a binding (`notex` example lists them): the heroes' weapon trails
+(`BLUWEAPTEX`), the bombs, the wizard's familiar spit, levelL's torches.
+
+The rewrite had also left out every item node named `…GLOW` too, which hid the red
 gem's glow ring (`GEMREDCFXP_GLOW`, `GLOWRING_RED` with its four-frame
 flipbook) and the green potion's glow (`POT_GREXP_GLOW`): the other gems'
 and potions' glow nodes have names cut short (`CFXP_GLO`, `CFXP_G`…), so

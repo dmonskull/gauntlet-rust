@@ -27,6 +27,8 @@
 //! turn, every `GDL_HOP_TICKS` ticks (default 120; online the lockstep's),
 //! on the first level.
 
+use std::sync::Arc;
+
 use gdl_formats::detmath::Det;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
@@ -97,6 +99,10 @@ struct Hero {
     strength: f32,
     radius: f32,
     class: Option<usize>,
+    /// Its bank's texture modifiers, and `WEAPONS`' files, where the
+    /// bank's running flipbooks find frames by name (the hand glows).
+    texmods: Vec<gdl_formats::texmod::TexMod>,
+    weapons: Option<Arc<(gdl_formats::ModelFile, Vec<u8>)>>,
 }
 
 #[derive(Component)]
@@ -1069,7 +1075,17 @@ fn load_hero(install: &mut gdl_install::GameInstall, choice: &PlayerChoice) -> O
         data.name
     );
     let class = character::class_index(&data.class);
-    Some(Hero { stats, data, speed, strength, armor, radius, class })
+    let bank = format!("PLAYERS/{}/{}", choice.class, crate::cheats::model_folder(&choice.variant));
+    let texmods = install
+        .read(&format!("{bank}/ANIM.PS2"))
+        .ok()
+        .and_then(|b| gdl_formats::texmod::TexMod::parse_all(&b).ok())
+        .unwrap_or_default();
+    let weapons = (|| {
+        let model = gdl_formats::ModelFile::parse(&install.read("WEAPONS/objects.ngc").ok()?).ok()?;
+        Some(Arc::new((model, install.read("WEAPONS/textures.ngc").ok()?)))
+    })();
+    Some(Hero { stats, data, speed, strength, armor, radius, class, texmods, weapons })
 }
 
 /// Each player's place in the game's start square, by slot, in steps of
@@ -1207,7 +1223,13 @@ fn spawn_hero(
     (meshes, materials, images): (&mut Assets<Mesh>, &mut Assets<LevelMaterial>, &mut Assets<Image>),
 ) {
     let transform = Transform::from_translation(Vec3::from(feet)).with_rotation(Quat::from_rotation_y(facing));
-    let (root, _, _) = character::spawn_character(&hero.data, transform, commands, meshes, materials, images);
+    let shared = hero.weapons.as_deref().map(|(m, t)| (m, t.as_slice()));
+    let (model, anims) = character::CharacterModel::build_with_shared(&hero.data, &hero.texmods, shared, meshes, materials, images);
+    let root = model.spawn(transform, commands);
+    let anims = crate::texanim::OwnTexAnims::new(anims);
+    if !anims.is_empty() {
+        commands.entity(root).insert(anims);
+    }
     let player = Player {
         slot,
         held: 0,

@@ -290,7 +290,7 @@ Items shape 1 (cylinder) on the disc: powerups (extent 0.5, 2 — gold
 | --- | --- |
 | POWERUP | if its pickup delay (`+0xEC`) is over and the hero hasn't touched a powerup this tick, it's the one picked up (`+0x8B0`) |
 | CONTAINER | blocks. Locked (`0x10`, every chest) and closed: a key opens it (key −1, `S_CHEST`, flag `0x1`, contents let out by `FUN_8005e8f8`, "Containers" below); no key: hint 2. Open: a gold chest (subtype `0x2F`) gives its gold and goes; one holding what it let out is walked through and that is picked up |
-| GENERATOR | blocks while it has strength |
+| GENERATOR | blocks while it has strength (its byte `+0xE2` ≠ 0): a broken one's wreck is walked through (Mark saw it in Dolphin, 2026-11-29; the port had kept it in the way) |
 | DOOR | closed: if the hero moves toward it (hero's move · (door − hero) ≥ 0), a key opens it (key −1, flag `0x1`, door sound, walk-through this tick); no key: hint 1 and block. Opening: blocks |
 | DAMAGETILE | while active (states 2/4): `FUN_80078560(amount × level factor)` with a per-hero cooldown |
 | EXIT | stands in: sets the hero's bit in `+0xE0` (returns 2) |

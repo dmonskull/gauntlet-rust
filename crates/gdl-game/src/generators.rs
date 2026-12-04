@@ -618,9 +618,13 @@ pub(crate) fn wreck(world: &mut World, generator: Entity, placement: usize) {
         }
     }
     world.despawn(generator);
-    if !wrecked && world.contains_resource::<crate::items::LevelItems>() {
+    if world.contains_resource::<crate::items::LevelItems>() {
         world.resource_scope(|world, mut items: Mut<crate::items::LevelItems>| {
-            items.free(placement, &mut world.commands());
+            if wrecked {
+                items.spend_generator(placement);
+            } else {
+                items.free(placement, &mut world.commands());
+            }
         });
         world.flush();
     }

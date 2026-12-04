@@ -418,7 +418,28 @@ fn draw_box(
     mut tex: Option<ResMut<UiTextures>>,
     mut images: ResMut<Assets<Image>>,
     mut draw: ResMut<Draw2d>,
+    mut told: Local<Option<(String, usize)>>,
 ) {
+    // Once per page shown: what the drawing has (Mark's scroll that opened
+    // a box but showed nothing, 2026-11-28).
+    if let Some(open) = boxes.open.as_ref() {
+        let now = (open.group.name.clone(), open.page);
+        if told.as_ref() != Some(&now) {
+            let panel = tex.as_deref_mut().map(|t| t.get(PANEL, &mut images).map(|p| p.size));
+            debug!(
+                "box {} page {}: fonts {}, 2D textures {}, panel {:?}, page text {}",
+                now.0,
+                now.1,
+                fonts.is_some(),
+                tex.is_some(),
+                panel,
+                open.pages.get(open.page).and_then(|&i| open.group.strings.get(i)).is_some()
+            );
+            *told = Some(now);
+        }
+    } else {
+        *told = None;
+    }
     let (Some(open), Some(fonts), Some(tex)) = (boxes.open.as_ref(), fonts, tex.as_deref_mut()) else { return };
     let Some(page) = open.pages.get(open.page).and_then(|&i| open.group.strings.get(i)) else { return };
     let scale = open.group.scale[0];

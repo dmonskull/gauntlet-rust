@@ -83,9 +83,20 @@ pub struct LevelMaterial {
     pub uv_offset: Vec4,
     /// x: how much nearer the camera the depth test takes it, in our depth
     /// buffer's units (an effect's depth bias, [`LevelMaterial::set_depth_bias`]);
-    /// y: environment-mapped ([`LevelMaterial::env_mapped`]).
+    /// y: environment-mapped ([`LevelMaterial::env_mapped`]);
+    /// z: a model's prelit vertex colours ([`LevelMaterial::prelit`]);
+    /// w: software lighting with the light's real direction (the
+    /// `lighting` fix, [`crate::fixes`]; off: the game's transposed light).
     #[uniform(8)]
     pub depth_offset: Vec4,
+    /// An action's texture wipe (`docs/rendering.md`, "UV Scale Add"):
+    /// the texture's coordinates become (u × x + y, v × z + w); identity
+    /// (1, 0, 1, 0).
+    #[uniform(9)]
+    pub wipe: Vec4,
+    /// The frame's point lights (`point_lights.rs`): the one shared buffer.
+    #[storage(10, read_only)]
+    pub point_lights: Handle<bevy::render::storage::ShaderStorageBuffer>,
     pub alpha_mode: AlphaMode,
     /// The game's per-instance depth switches (render flags 0x40, 0x80).
     pub depth_test: bool,
@@ -96,6 +107,10 @@ pub struct LevelMaterial {
     /// Its light is set by whoever draws it, not kept on the level's (the
     /// menus' arrow, `menu_arrow.rs`).
     pub own_light: bool,
+    /// Moves it in the see-through draw order (sorted far to near): above
+    /// zero it draws after things that far nearer the camera
+    /// ([`LevelMaterial::drawn_last`]).
+    pub sort_bias: f32,
 }
 
 /// Pipeline variant: depth test and depth write on or off.
@@ -136,12 +151,15 @@ impl LevelMaterial {
             // z: additive (the shader premultiplies and leaves the
             // destination's alpha alone, which Bevy's `Add` expects).
             uv_offset: Vec4::new(0.0, 0.0, if alpha_mode == AlphaMode::Add { 1.0 } else { 0.0 }, 0.0),
-            depth_offset: Vec4::ZERO,
+            depth_offset: Vec4::new(0.0, 0.0, 0.0, if crate::fixes::on(crate::fixes::LIGHTING) { 1.0 } else { 0.0 }),
+            wipe: NO_WIPE,
+            point_lights: crate::point_lights::POINT_LIGHTS,
             alpha_mode,
             depth_test: true,
             depth_write: true,
             blend_depth_write: false,
             own_light: false,
+            sort_bias: 0.0,
         }
     }
 
@@ -178,6 +196,14 @@ impl LevelMaterial {
         self
     }
 
+    /// The vertex colours are a model's prelit colours, which the game
+    /// draws at half (`docs/rendering.md`, "Prelit colours"); a
+    /// particle's vertex colour is a plain tint and stays whole.
+    pub fn prelit(mut self, on: bool) -> Self {
+        self.depth_offset.z = if on { 1.0 } else { 0.0 };
+        self
+    }
+
     /// The game's per-object depth bias (an effect's, from its table:
     /// −128 for most, −512 for the pickup and level-up sparkles): the
     /// object is depth-tested `bias` × −2048 of the game's 24-bit z-buffer
@@ -211,11 +237,31 @@ impl LevelMaterial {
         self.depth_write = write;
         self
     }
+
+    /// Drawn after every other see-through thing (particles): they write no
+    /// depth, so the level's blended layers, sorted later, painted over
+    /// them (a fire spout's flame behind its own vent and floor). Still
+    /// depth-tested, so solid things in front hide them.
+    pub fn drawn_last(mut self) -> Self {
+        self.sort_bias = DRAWN_LAST;
+        self
+    }
 }
+
+/// No texture wipe: the coordinates as they are.
+pub const NO_WIPE: Vec4 = Vec4::new(1.0, 0.0, 1.0, 0.0);
+
+/// [`LevelMaterial::drawn_last`]'s bias, in view-depth units: past any
+/// distance in a level.
+const DRAWN_LAST: f32 = 10_000.0;
 
 impl Material for LevelMaterial {
     fn fragment_shader() -> ShaderRef {
         "embedded://gdl_game/level.wgsl".into()
+    }
+
+    fn depth_bias(&self) -> f32 {
+        self.sort_bias
     }
 
     fn alpha_mode(&self) -> AlphaMode {
